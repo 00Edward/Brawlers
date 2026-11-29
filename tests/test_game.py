@@ -1,0 +1,869 @@
+"""Run with:  python -m unittest discover -s tests"""
+
+import json
+import os
+import random
+import shutil
+import sys
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import pygame  # noqa: E402
+
+from game import audio, config as C, fight, lobby, menus, net, render, settings, sim  # noqa: E402
+from game.app import App  # noqa: E402
+
+
+def fighting_match(level=0, **kw):
+    match = sim.Match(level, **kw)
+    for _ in range(C.INTRO_FRAMES):
+        match.step((0, 0))
+    assert match.phase == "fight"
+    return match
+
+
+LEVEL0_TOP = min(sim.LEVELS[0]["platforms"], key=lambda p: p[1])
+
+
+def run(match, frames, a=0, b=0):
+    events = []
+    for _ in range(frames):
+        match.step((a, b))
+        events += [e[0] for e in match.events]
+    return events
+
+
+def face_off(match, gap=44):
+    a, b = match.fighters
+    a.x, b.x = 300.0, 300.0 + gap
+    return a, b
+
+
+class Movement(unittest.TestCase):
+    def test_sprint_key_is_faster_than_walking(self):
+        distances = []
+        for mask in (sim.RIGHT, sim.RIGHT | sim.SPRINT):
+            match = fighting_match()
+            start = match.fighters[0].x
+            run(match, 20, mask)
+            distances.append(match.fighters[0].x - start)
+        self.assertGreater(distances[1], distances[0] * 1.5)
+
+    def double_tap(self, match, button=sim.RIGHT):
+        events = run(match, 2, button) + run(match, 2) + run(match, 1, button)
+        events += run(match, C.DASH_FRAMES + 2)
+        run(match, C.DOUBLE_TAP_FRAMES)
+        return events.count("dash")
+
+    def test_two_dashes_then_a_twenty_second_cooldown(self):
+        match = fighting_match()
+        f = match.fighters[0]
+        f.x = 100.0
+        self.assertEqual(self.double_tap(match), 1)
+        self.assertGreater(f.x - 100, C.DASH_SPEED * C.DASH_FRAMES)
+        self.assertEqual((f.dashes, f.dash_cooldown), (1, 0))
+        self.assertEqual(self.double_tap(match, sim.LEFT), 1)
+        self.assertEqual(f.dashes, 0)
+        self.assertGreater(f.dash_cooldown, 19 * C.FPS)
+        self.assertEqual(self.double_tap(match), 0)
+        run(match, f.dash_cooldown - 1)
+        self.assertEqual((f.dashes, f.dash_cooldown), (0, 1))
+        run(match, 1)
+        self.assertEqual((f.dashes, f.dash_cooldown), (C.DASH_CHARGES, 0))
+
+    def test_slow_taps_and_single_presses_do_not_dash(self):
+        match = fighting_match()
+        events = run(match, 2, sim.RIGHT) + run(match, C.DOUBLE_TAP_FRAMES + 2)
+        events += run(match, 30, sim.RIGHT)
+        self.assertNotIn("dash", events)
+
+    def test_air_dash_stays_level(self):
+        match = fighting_match()
+        f = match.fighters[0]
+        run(match, 1, sim.UP)
+        run(match, 6)
+        run(match, 1, sim.RIGHT)
+        run(match, 2)
+        run(match, 1, sim.RIGHT)
+        height = f.y
+        run(match, C.DASH_FRAMES - 1)
+        self.assertEqual((f.state, f.y), ("dash", height))
+        run(match, 60)
+        self.assertEqual(f.y, C.GROUND_Y)
+
+    def test_walls_stop_fighters(self):
+        match = fighting_match()
+        run(match, 400, sim.LEFT, sim.RIGHT)
+        a, b = match.fighters
+        self.assertEqual(a.x, C.BODY_W / 2)
+        self.assertEqual(b.x, C.WIDTH - C.BODY_W / 2)
+
+    def test_fighters_cannot_overlap(self):
+        match = fighting_match()
+        run(match, 200, sim.RIGHT, sim.LEFT)
+        a, b = match.fighters
+        self.assertGreaterEqual(b.x - a.x, C.BODY_W - 0.01)
+
+    def test_every_platform_is_reachable_and_holds(self):
+        for level in (0, 1):
+            match = sim.Match(level)
+            for px, py, width in match.platforms:
+                below = [y for x, y, w in match.platforms if y > py] + [C.GROUND_Y]
+                rise = min(y - py for y in below)
+                peak = C.JUMP_SPEED ** 2 / (2 * C.GRAVITY)
+                self.assertGreater(peak - 6, rise, f"level {level} platform {px},{py}")
+                match = fighting_match(level)
+                f = match.fighters[0]
+                f.x, f.y = px + width / 2, py - 40.0
+                run(match, 60)
+                self.assertEqual((f.y, f.on_ground), (py, True))
+
+    def test_jump_through_from_below_and_drop_down(self):
+        match = fighting_match(0)
+        f = match.fighters[0]
+        px, py, width = match.platforms[0]
+        f.x = px + width / 2
+        run(match, 1, sim.UP)
+        run(match, 70)
+        self.assertEqual(f.y, py)
+        run(match, 20, sim.DOWN)  # holding Down ducks and stays on the platform
+        self.assertEqual((f.y, f.state), (py, "duck"))
+        run(match, C.DOUBLE_TAP_FRAMES + 2)
+        run(match, 1, sim.DOWN)
+        run(match, 3)
+        run(match, 1, sim.DOWN)
+        run(match, 40)
+        self.assertEqual(f.y, C.GROUND_Y)
+
+
+class Combat(unittest.TestCase):
+    def test_punch_and_kick_damage_once(self):
+        for button, name in ((sim.PUNCH, "punch"), (sim.KICK, "kick")):
+            match = fighting_match()
+            a, b = face_off(match)
+            events = run(match, 60, button)  # held: must not repeat
+            self.assertEqual(b.health, C.MAX_HEALTH - C.ATTACKS[name]["damage"])
+            self.assertEqual(events.count("hit"), 1)
+
+    def test_out_of_range_misses(self):
+        match = fighting_match()
+        a, b = face_off(match, 120)
+        run(match, 40, sim.KICK)
+        self.assertEqual(b.health, C.MAX_HEALTH)
+
+    def test_block_stops_damage_but_not_in_the_air(self):
+        match = fighting_match()
+        a, b = face_off(match)
+        run(match, 2, 0, sim.BLOCK)
+        events = run(match, 40, sim.KICK, sim.BLOCK)
+        self.assertEqual(b.health, C.MAX_HEALTH)
+        self.assertIn("block", events)
+        match = fighting_match()
+        a, b = face_off(match)
+        b.y, b.on_ground, b.state = C.GROUND_Y - 20.0, False, "jump"
+        b.vy = -3.0
+        run(match, 20, sim.KICK, sim.BLOCK)
+        self.assertLess(b.health, C.MAX_HEALTH)
+
+    def tap_string(self, buttons, gap=40, spacing=6, block_after_hit=False):
+        """Tap the buttons in turn, every `spacing` frames. Returns the match
+        and the names of the attacks that came out."""
+        match = fighting_match()
+        a, b = face_off(match, gap)
+        names, hits = [], 0
+        script = []
+        for button in buttons:
+            script += [button] + [0] * (spacing - 1)
+        for mask in script + [0] * 80:
+            guard = sim.BLOCK if block_after_hit and hits else 0
+            match.step((mask, guard))
+            events = [e[0] for e in match.events]
+            names += [e for e in events if e in C.ATTACKS]
+            hits += events.count("hit")
+        return match, names
+
+    def test_punch_punch_kick_is_a_roundhouse_that_all_lands(self):
+        total = 2 * C.ATTACKS["punch"]["damage"] + C.ATTACKS["roundhouse"]["damage"]
+        buttons = (sim.PUNCH, sim.PUNCH, sim.KICK)
+        # Fast, medium and slow tapping, from close up to nearly out of reach,
+        # against a victim who blocks the moment they are able to.
+        for spacing in (3, 6, 9):
+            for gap in (30, 40, 50, 60):
+                match, names = self.tap_string(buttons, gap, spacing, block_after_hit=True)
+                self.assertEqual(names, ["punch", "punch", "roundhouse"], (spacing, gap))
+                self.assertEqual(match.fighters[1].health, C.MAX_HEALTH - total, (spacing, gap))
+
+    def test_slow_or_short_strings_give_a_normal_kick(self):
+        slow = C.COMBO_WINDOW + 30
+        self.assertEqual(self.tap_string((sim.PUNCH, sim.PUNCH, sim.KICK), spacing=slow)[1],
+                         ["punch", "punch", "kick"])
+        self.assertEqual(self.tap_string((sim.PUNCH, sim.KICK))[1], ["punch", "kick"])
+
+    def test_blocked_combo_does_nothing(self):
+        match = fighting_match()
+        a, b = face_off(match)
+        run(match, 2, 0, sim.BLOCK)
+        for button in (sim.PUNCH, sim.PUNCH, sim.KICK):
+            run(match, 1, button, sim.BLOCK)
+            run(match, 6, 0, sim.BLOCK)
+        run(match, 60, 0, sim.BLOCK)
+        self.assertEqual(b.health, C.MAX_HEALTH)
+
+    def test_punches_come_out_quickly(self):
+        match = fighting_match()
+        events = []
+        for frame in range(60):
+            match.step((sim.PUNCH if frame % 4 == 0 else 0, 0))
+            events += [e[0] for e in match.events]
+        self.assertGreaterEqual(events.count("punch"), 4)  # 3 at the old speed
+
+    def test_no_endless_lock_from_mashing(self):
+        """However the buttons are mashed, the victim gets a chance to block
+        after at most a three-hit combo."""
+        rng = random.Random(5)
+        for attempt in range(300):
+            match = fighting_match()
+            a, b = face_off(match, 32)
+            combo = 0
+            for frame in range(200):
+                b.health = C.MAX_HEALTH
+                b.x = min(max(b.x, a.x + 32), a.x + 40)  # keep them in reach
+                mask = rng.choice((0, 0, sim.PUNCH, sim.PUNCH, sim.KICK, sim.DOWN,
+                                   sim.DOWN | sim.KICK))
+                before = b.state
+                match.step((mask, 0))
+                if any(e[0] == "hit" for e in match.events):
+                    combo = combo + 1 if before == "hit" and b.timer == 0 and stunned else 1
+                    self.assertLessEqual(combo, 3, (attempt, frame))
+                    stunned = True
+                elif b.state != "hit":
+                    stunned = False
+
+    def test_ducking_avoids_high_attacks_but_not_kicks(self):
+        for name, hurts in (("punch", False), ("roundhouse", False),
+                            ("kick", True), ("sweep", True)):
+            match = fighting_match()
+            a, b = face_off(match)
+            run(match, 2, 0, sim.DOWN)
+            a.state, a.timer, a.has_hit = name, 0, False
+            run(match, 30, 0, sim.DOWN)
+            self.assertEqual(b.health < C.MAX_HEALTH, hurts, name)
+
+    def sweep(self, guard=0):
+        match = fighting_match()
+        a, b = face_off(match)
+        run(match, 2, sim.DOWN, guard)
+        events = run(match, 1, sim.DOWN | sim.KICK, guard)
+        events += run(match, C.ATTACKS["sweep"]["startup"] + 1, sim.DOWN, guard)
+        return match, a, b, events
+
+    def test_sweep_knocks_down_and_protects_until_back_up(self):
+        match, a, b, events = self.sweep()
+        self.assertIn("sweep", events)
+        health = C.MAX_HEALTH - C.ATTACKS["sweep"]["damage"]
+        self.assertEqual((b.state, b.health), ("down", health))
+        seen = []
+        while b.state in ("down", "getup"):
+            # Every kind of hitbox, every frame, right on top of them.
+            for name in C.ATTACKS:
+                a.state, a.timer, a.has_hit = name, C.ATTACKS[name]["startup"], False
+                a.x = b.x - 40 * a.facing
+                match._resolve_hits()
+                self.assertEqual(b.health, health, (b.state, name))
+            a.state = "idle"
+            seen.append(b.state)
+            match.step((0, sim.PUNCH))  # and they cannot act while down
+        self.assertIn("getup", seen)
+        self.assertGreaterEqual(len(seen), C.KNOCKDOWN_FRAMES + C.GETUP_FRAMES - 10)
+        self.assertEqual(b.state, "idle")
+        a.x = b.x - 40
+        run(match, 20, sim.PUNCH)
+        self.assertLess(b.health, health)
+
+    def test_sweep_can_be_blocked_or_jumped(self):
+        match, a, b, events = self.sweep(sim.BLOCK)
+        self.assertEqual((b.health, b.state), (C.MAX_HEALTH, "blockstun"))
+        match = fighting_match()
+        a, b = face_off(match)
+        run(match, 1, 0, sim.UP)
+        run(match, 1, sim.DOWN | sim.KICK)
+        run(match, 25, sim.DOWN)
+        self.assertEqual(b.health, C.MAX_HEALTH)
+
+    RUN = sim.RIGHT | sim.SPRINT
+
+    def run_and_press(self, button, hold, gap=120):
+        """Sprint, then hold the button for `hold` frames while still running."""
+        match = fighting_match()
+        a, b = match.fighters
+        a.x, b.x = 150.0, 150.0 + gap
+        run(match, 3, self.RUN)
+        b.x = a.x + gap
+        events = run(match, hold, self.RUN | button)
+        events += run(match, max(0, C.HOLD_FRAMES + 2 - hold), self.RUN)
+        events += run(match, 60)
+        return match, a, b, events
+
+    def test_holding_a_hit_while_running_leaps(self):
+        for button, name in ((sim.PUNCH, "jump_punch"), (sim.KICK, "flying_kick")):
+            for gap in (60, 140, 260, 380, 460):
+                match, a, b, events = self.run_and_press(button, 30, gap)
+                self.assertEqual(events.count(name), 1, (name, gap))
+                self.assertLessEqual(b.health, C.MAX_HEALTH - C.ATTACKS[name]["damage"],
+                                     (name, gap))
+                self.assertIn("smash", events)
+                self.assertEqual((a.state, a.on_ground), ("idle", True))
+
+    def test_farther_leaps_hit_harder(self):
+        for button, name in ((sim.PUNCH, "jump_punch"), (sim.KICK, "flying_kick")):
+            attack = C.ATTACKS[name]
+            damage = []
+            for target in (100, 200, 300, 400, 470, 540):
+                match = fighting_match()
+                a, b = match.fighters
+                a.x, b.x = 15.0, 625.0
+                run(match, 3, self.RUN)
+                b.x = float(target)
+                run(match, C.HOLD_FRAMES + 1, self.RUN | button)
+                run(match, 120)
+                damage.append(C.MAX_HEALTH - b.health)
+                self.assertEqual((a.state, a.on_ground), ("idle", True), (name, target))
+            self.assertEqual(damage, sorted(damage), name)
+            self.assertLess(damage[0], damage[2])
+            self.assertGreaterEqual(damage[0], attack["damage"], name)
+            self.assertEqual(damage[-1], attack["far_damage"], name)
+
+    def leap(self, button=sim.KICK, start=(15.0, C.GROUND_Y), target=625.0, dive_at=None):
+        """Leap from start; returns (match, attacker, defender, events, path)."""
+        match = fighting_match()
+        a, b = match.fighters
+        a.x, a.y = start
+        b.x = target
+        run(match, 3, self.RUN)
+        a.x, b.x = start[0], target
+        events = run(match, C.HOLD_FRAMES + 1, self.RUN | button)
+        path = []
+        for frame in range(150):
+            down = sim.DOWN if dive_at is not None and frame >= dive_at else 0
+            events += run(match, 1, down)
+            if a.state in sim.LEAPS:
+                path.append((a.x, a.y))
+        return match, a, b, events, path
+
+    def test_leaps_fly_at_most_three_quarters_of_the_stage(self):
+        for button in (sim.PUNCH, sim.KICK):
+            match, a, b, events, path = self.leap(button, target=630.0)
+            flown = path[-1][0] - path[0][0]
+            self.assertLessEqual(flown, C.WIDTH * 3 / 4 + 10)
+            self.assertGreater(flown, C.WIDTH * 0.6)
+            self.assertEqual(b.health, C.MAX_HEALTH)  # out of reach
+            # Slight gravity: the flight sinks a little after it rises.
+            top = min(y for _, y in path)
+            later = path[len(path) * 3 // 4][1]
+            self.assertGreater(later, top + 5)
+            self.assertLess(later, C.GROUND_Y)
+
+    def test_down_during_a_leap_dives(self):
+        _, _, _, _, level = self.leap(target=630.0)
+        _, a, _, _, dived = self.leap(target=630.0, dive_at=4)
+        self.assertLess(len(dived), len(level) / 2)
+        self.assertTrue(a.on_ground)
+        # A single tap is enough.
+        match = fighting_match()
+        f = match.fighters[0]
+        f.x = 100.0
+        run(match, 3, self.RUN)
+        run(match, C.HOLD_FRAMES + 1, self.RUN | sim.KICK)
+        run(match, 2)
+        run(match, 1, sim.DOWN)
+        self.assertTrue(f.diving)
+
+    def gravity_hit(self, button, dive=True):
+        """Leap off the high middle platform of the rooftops at someone below."""
+        px, py, width = LEVEL0_TOP
+        return self.leap(button, start=(px + 20.0, float(py)), target=px + 190.0,
+                         dive_at=3 if dive else None)
+
+    def test_gravity_hits_from_a_platform_at_someone_lower(self):
+        for button, name in ((sim.PUNCH, "gravity_punch"), (sim.KICK, "gravity_kick")):
+            match, a, b, events, _ = self.gravity_hit(button)
+            self.assertIn(name, events)
+            self.assertTrue(b.gravity_flash)
+            leap = C.AIR_ATTACKS["punch" if button == sim.PUNCH else "kick"]
+            plain = C.ATTACKS[leap]["far_damage"]
+            self.assertGreater(C.MAX_HEALTH - b.health, C.ATTACKS[leap]["damage"] +
+                               round((C.GROUND_Y - LEVEL0_TOP[1]) * 0.1) - 1)
+            self.assertLess(C.MAX_HEALTH - b.health, plain + 20)
+
+    def test_leaps_from_the_ground_are_not_gravity_hits(self):
+        match, a, b, events, _ = self.leap(sim.KICK, target=300.0)
+        self.assertLess(b.health, C.MAX_HEALTH)
+        self.assertFalse(set(events) & {"gravity_punch", "gravity_kick"})
+        self.assertFalse(b.gravity_flash)
+
+    def test_leaping_away_from_the_opponent_is_a_short_hop_that_lands(self):
+        match = fighting_match()
+        a, b = match.fighters
+        a.x, b.x = 300.0, 100.0
+        run(match, 3, self.RUN)
+        run(match, C.HOLD_FRAMES + 1, self.RUN | sim.KICK)
+        start = a.x
+        run(match, 120)
+        self.assertEqual((a.state, b.health), ("idle", C.MAX_HEALTH))
+        self.assertLess(a.x - start, C.LEAP_MIN_FLIGHT + 150)
+
+    def test_tapping_while_running_gives_the_normal_attack(self):
+        for button, name in ((sim.PUNCH, "punch"), (sim.KICK, "kick")):
+            match, a, b, events = self.run_and_press(button, 3)
+            self.assertIn(name, events)
+            self.assertNotIn(C.AIR_ATTACKS[name], events)
+            self.assertEqual(a.air_cooldown, 0)
+
+    def test_standing_and_holding_never_leaps(self):
+        match = fighting_match()
+        events = run(match, 40, sim.KICK)
+        self.assertEqual([e for e in events if e in C.ATTACKS], ["kick"])
+
+    def test_five_second_cooldown_shared_by_both(self):
+        match = fighting_match()
+        a, b = match.fighters
+        a.x, b.x = 100.0, 600.0
+        run(match, 3, self.RUN)
+        run(match, C.HOLD_FRAMES + 2, self.RUN | sim.PUNCH)
+        self.assertEqual(a.state, "jump_punch")
+        self.assertGreater(a.air_cooldown, 5 * C.FPS - 5)
+        run(match, 120)  # the long flight and the landing
+        a.x = 100.0
+        run(match, 3, self.RUN)
+        events = run(match, 20, self.RUN | sim.KICK)
+        self.assertEqual([e for e in events if e in C.ATTACKS], ["kick"])
+        run(match, a.air_cooldown)
+        self.assertEqual(a.air_cooldown, 0)
+
+    def test_victim_can_block_after_a_leaping_hit(self):
+        """Mashing punch on landing must not be a guaranteed follow-up."""
+        for button in (sim.PUNCH, sim.KICK):
+            for gap in range(50, 460, 7):
+                match = fighting_match()
+                a, b = match.fighters
+                a.x, b.x = 150.0, 150.0 + gap
+                run(match, 3, self.RUN)
+                b.x = a.x + gap
+                hits, free_since_hit = 0, False
+                for frame in range(100):
+                    mask = self.RUN | button if frame <= C.HOLD_FRAMES else \
+                        (sim.PUNCH if frame % 2 else 0)
+                    before = b.health
+                    match.step((mask, 0))
+                    if hits == 1 and b.state not in ("hit",):
+                        free_since_hit = True
+                    if b.health < before:
+                        hits += 1
+                        if hits == 2:
+                            self.assertTrue(free_since_hit, (button, gap))
+                            break
+
+    def test_heavy_hits_flash_the_victim_and_blocked_ones_do_not(self):
+        for guard, flashes in ((0, True), (sim.BLOCK, False)):
+            match = fighting_match()
+            a, b = face_off(match)
+            run(match, 2, 0, guard)
+            a.state, a.timer, a.has_hit = "roundhouse", 0, False
+            events = run(match, C.ATTACKS["roundhouse"]["startup"] + 1, 0, guard)
+            self.assertEqual((b.flash > 0, "smash" in events), (flashes, flashes))
+        match = fighting_match()
+        a, b = face_off(match)
+        events = run(match, 20, sim.PUNCH)
+        self.assertEqual((b.flash, "smash" in events), (0, False))
+
+    def test_simultaneous_hits_trade(self):
+        match = fighting_match()
+        a, b = face_off(match)
+        run(match, 30, sim.PUNCH, sim.PUNCH)
+        self.assertEqual(a.health, b.health)
+        self.assertLess(a.health, C.MAX_HEALTH)
+
+
+class Rounds(unittest.TestCase):
+    def test_knockouts_win_the_match(self):
+        match = fighting_match(rounds_to_win=2)
+        for expected in (1, 2):
+            while match.phase != "fight":
+                match.step((0, 0))
+            a, b = face_off(match)
+            b.health = 1
+            events = run(match, 20, sim.PUNCH)
+            self.assertIn("ko", events)
+            self.assertEqual(a.wins, expected)
+            run(match, C.ROUND_OVER_FRAMES)
+        self.assertEqual((match.phase, match.winner), ("match_over", 0))
+
+    def test_practice_dummy_stands_still_and_respawns(self):
+        match = sim.Match(0, practice=True)
+        self.assertEqual(match.phase, "fight")
+        dummy = match.fighters[1]
+        start = dummy.x
+        run(match, 600)
+        self.assertEqual((dummy.x, dummy.state), (start, "idle"))
+        for _ in range(3):  # respawns every time
+            a, b = face_off(match)
+            b.health = 1
+            self.assertIn("ko", run(match, 20, sim.PUNCH))
+            run(match, C.RESPAWN_FRAMES)
+            self.assertEqual((b.health, b.state, b.x), (C.MAX_HEALTH, "idle", start))
+            self.assertEqual((match.phase, match.winner, a.wins), ("fight", None, 0))
+            run(match, 1)  # release punch before the next press
+
+    def test_time_up(self):
+        match = fighting_match(round_seconds=60)
+        match.fighters[0].health = 40
+        run(match, 60 * C.FPS)
+        self.assertEqual((match.phase, match.round_winner), ("round_over", 1))
+        match = fighting_match(round_seconds=60)
+        run(match, 60 * C.FPS)
+        self.assertEqual([f.wins for f in match.fighters], [0, 0])
+
+    def test_snapshot_round_trip_and_bad_data(self):
+        match = fighting_match(1)
+        run(match, 15, sim.RIGHT, sim.KICK)
+        copy = sim.Match()
+        copy.apply_snapshot(json.loads(json.dumps(match.snapshot())))
+        self.assertEqual(copy.snapshot()["fighters"], match.snapshot()["fighters"])
+        bad = match.snapshot()
+        bad["fighters"][0][6] = "nonsense"
+        with self.assertRaises(ValueError):
+            copy.apply_snapshot(bad)
+
+
+class Files(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.folder, ignore_errors=True)
+
+    def test_bad_settings_fall_back(self):
+        path = os.path.join(self.folder, "settings.json")
+        for content in ("{nonsense", "[]", '{"music_volume": 99, "keys": [1, 2]}'):
+            with open(path, "w") as handle:
+                handle.write(content)
+            with self.assertLogs(level="WARNING") if content[:2] != '{"' else _quiet():
+                self.assertEqual(settings.load(path), settings.defaults())
+
+    def test_new_keys_replace_untouched_old_ones_only(self):
+        path = os.path.join(self.folder, "settings.json")
+        for old in settings.OLD_DEFAULT_KEYS:
+            with open(path, "w") as handle:
+                json.dump({"keys": old}, handle)
+            keys = settings.load(path)["keys"][0]
+            self.assertEqual((keys["punch"], keys["kick"], keys["block"]),
+                             ("g", "v", "left alt"))
+        custom = [dict(old[0], punch="u"), old[1]]
+        with open(path, "w") as handle:
+            json.dump({"keys": custom}, handle)
+        self.assertEqual(settings.load(path)["keys"][0]["punch"], "u")
+
+    def test_default_keys_exist_and_never_clash(self):
+        pygame.init()
+        names = [n for player in settings.DEFAULT_KEYS for n in player.values()]
+        self.assertEqual(len(names), len(set(names)))
+        for name in names:
+            self.assertEqual(pygame.key.name(pygame.key.key_code(name)), name)
+
+    def test_music_import_only_takes_music(self):
+        source = os.path.join(self.folder, "src")
+        target = os.path.join(self.folder, "music")
+        os.mkdir(source)
+        for name in ("song.wav", "notes.txt"):
+            open(os.path.join(source, name), "wb").close()
+        added = audio.import_files([os.path.join(source, n) for n in os.listdir(source)], target)
+        self.assertEqual((added, audio.list_tracks(target)), (["song.wav"], ["song.wav"]))
+
+
+class _quiet:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+class Network(unittest.TestCase):
+    def test_garbage_closes_the_connection(self):
+        server = net.HostServer(port=0, discovery_port=0)
+        self.addCleanup(server.close)
+        connector = net.Connector("127.0.0.1", server.port)
+        host = _wait(server.accept)
+        client = _wait(lambda: connector.connection)
+        self.addCleanup(host.close)
+        self.addCleanup(client.close)
+        client.sock.send(b"x" * (net.MAX_LINE + 10))
+        _wait(lambda: host.poll() is not None and host.closed)
+
+    def test_discovery_finds_a_host_and_the_port_can_be_reused(self):
+        server = net.HostServer(port=0, discovery_port=50799)
+        finder = net.Finder(discovery_port=50799)
+        self.addCleanup(finder.close)
+        found = _wait(lambda: server.answer_discovery() or finder.poll())
+        self.assertEqual(found[0][1], server.port)
+        connector = net.Connector("127.0.0.1", server.port)
+        host = _wait(server.accept)
+        client = _wait(lambda: connector.connection)
+        port = server.port
+        for thing in (host, client, server):  # host side closes first
+            thing.close()
+        net.HostServer(port=port, discovery_port=50799).close()
+
+    def test_public_addresses_are_refused(self):
+        self.assertFalse(net.is_lan_address("8.8.8.8"))
+        self.assertTrue(net.is_lan_address("192.168.1.20"))
+
+
+def _wait(check, seconds=5):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        result = check()
+        if result:
+            return result
+        time.sleep(0.005)
+    raise AssertionError("timed out")
+
+
+class Screens(unittest.TestCase):
+    """Drives the real screens with a dummy display, including a LAN game
+    between two App objects over this PC's loopback address."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls._save = settings.save
+        settings.save = lambda *a, **k: None  # never touch the real settings
+        cls._scenes, cls._callouts = C.SCENES_DIR, C.CALLOUTS_DIR
+        temp = tempfile.mkdtemp()  # never the real voice folders
+        C.SCENES_DIR = os.path.join(temp, "scenes")
+        C.CALLOUTS_DIR = os.path.join(temp, "callouts")
+
+    @classmethod
+    def tearDownClass(cls):
+        settings.save = cls._save
+        shutil.rmtree(os.path.dirname(C.SCENES_DIR), ignore_errors=True)
+        C.SCENES_DIR, C.CALLOUTS_DIR = cls._scenes, cls._callouts
+
+    def make_app(self):
+        options = settings.defaults()
+        options["fullscreen"] = False
+        options["rounds_to_win"] = 1
+        return App(options)
+
+    def key(self, app, code, unicode=""):
+        app.handle(pygame.event.Event(pygame.KEYDOWN, key=code, unicode=unicode, mod=0, scancode=0))
+
+    def test_every_menu_draws(self):
+        app = self.make_app()
+        for scene in (menus.MainMenu(app), menus.StageSelect(app, lambda i: None),
+                      menus.SettingsScreen(app), menus.ControlsScreen(app),
+                      menus.Notice(app, "X"), fight.LocalFight(app, 1),
+                      fight.PracticeFight(app, 0)):
+            app.go(scene)
+            app.frame()
+
+    def test_only_heavy_hits_bring_lightning_and_a_rumble(self):
+        app = self.make_app()
+        match = sim.Match(0, practice=True)
+        view = render.MatchView(app.sprites)
+
+        def light():  # the sky in the corner of the screen
+            view.draw(app.canvas, match)
+            return sum(app.canvas.get_at((320, 100))[:3])
+
+        dark = light()
+        view.add_events([("hit", 300, 260)])
+        self.assertEqual((light(), view.quake), (dark, 0))
+        view.add_events([("hit", 300, 260), ("smash", 300, 260)])
+        self.assertGreater(light(), dark + 100)
+        moved = set()
+        for _ in range(render.QUAKE_FRAMES):
+            moved.add(view.offset())
+            view.update(match)
+        self.assertGreater(len({y for _, y in moved}), 3)  # shakes up and down too
+        self.assertLessEqual(max(abs(v) for pair in moved for v in pair), render.QUAKE_PIXELS)
+        self.assertEqual((light(), view.offset()), (dark, (0, 0)))
+
+    def test_ctrl_shift_q_force_quits_from_anywhere(self):
+        app = self.make_app()
+        for scene in (menus.ControlsScreen(app), fight.PracticeFight(app, 0)):
+            app.go(scene)
+            if isinstance(scene, menus.ControlsScreen):
+                scene.waiting = (0, "punch")  # even while waiting for a key
+            app.running = True
+            app.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_q, unicode="q",
+                                          mod=pygame.KMOD_LCTRL | pygame.KMOD_LSHIFT,
+                                          scancode=0))
+            self.assertFalse(app.running)
+        app.running = True
+        app.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_q, unicode="q",
+                                      mod=pygame.KMOD_LSHIFT, scancode=0))
+        self.assertTrue(app.running)
+
+    def test_rebinding_swaps_a_used_key(self):
+        app = self.make_app()
+        screen = menus.ControlsScreen(app)
+        screen.waiting = (0, "punch")
+        screen.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_v))
+        keys = app.options["keys"][0]
+        self.assertEqual((keys["punch"], keys["kick"]), ("v", "g"))
+
+    def test_second_local_player_is_switched_off(self):
+        app = self.make_app()
+        labels = [item.text() for item in menus.MainMenu(app).items.items]
+        self.assertNotIn("LOCAL VERSUS", labels)
+        screen = menus.ControlsScreen(app)
+        app.go(screen)
+        self.key(app, pygame.K_RIGHT)
+        self.assertEqual(screen.player, 0)
+        scene = fight.LocalFight(app, 0)
+        app.go(scene)
+        codes = {pygame.K_j, pygame.K_LEFT, pygame.K_COMMA}
+        app.tapped.update(codes)
+        self.assertEqual(scene.local_input(1), 0)
+
+    @mock.patch.object(C, "LOCAL_PLAYERS", 2)
+    def test_controls_can_be_changed_by_mouse_for_either_player(self):
+        app = self.make_app()
+        screen = menus.ControlsScreen(app)
+        app.go(screen)
+        view = app.viewport()
+        x, y = screen.cell(5, 1).center  # player 2's punch
+        pos = (view.x + x * view.w / C.WIDTH, view.y + y * view.h / C.HEIGHT)
+        app.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=pos, button=1))
+        self.assertEqual(screen.waiting, (1, "punch"))
+        self.key(app, pygame.K_o, "o")
+        self.assertEqual(app.options["keys"][1]["punch"], "o")
+
+    def test_both_volumes_can_be_changed(self):
+        app = self.make_app()
+        screen = menus.SettingsScreen(app)
+        app.go(screen)
+        for name, key in (("Music volume", "music_volume"), ("Gameplay volume", "sfx_volume")):
+            screen.items.index = next(i for i, item in enumerate(screen.items.items)
+                                      if item.text().startswith(name))
+            before = app.options[key]
+            self.key(app, pygame.K_LEFT)
+            self.assertEqual(app.options[key], before - 1)
+        for sound in app.audio.sounds.values():
+            self.assertAlmostEqual(sound.get_volume(), 0.6, delta=0.02)
+
+    def test_settings_open_during_a_fight_and_return_to_it(self):
+        for make in (fight.LocalFight, fight.PracticeFight):
+            app = self.make_app()
+            app.go(make(app, 0))
+            scene = app.scene
+            for _ in range(5):
+                app.scene.update()
+            self.key(app, pygame.K_ESCAPE)
+            self.key(app, pygame.K_DOWN)
+            self.key(app, pygame.K_RETURN)
+            self.assertIsInstance(scene.overlay, menus.SettingsScreen)
+            frozen = scene.match.snapshot()["fighters"]
+            # into Controls, rebind player 1 punch, and back out twice
+            scene.overlay.items.index = len(scene.overlay.items.items) - 2
+            self.key(app, pygame.K_RETURN)
+            self.assertIsInstance(scene.overlay, menus.ControlsScreen)
+            scene.overlay.waiting = (0, "punch")
+            self.key(app, pygame.K_o, "o")
+            app.frame()
+            self.key(app, pygame.K_ESCAPE)
+            self.assertIsInstance(scene.overlay, menus.SettingsScreen)
+            app.frame()
+            self.key(app, pygame.K_ESCAPE)
+            self.assertIsNone(scene.overlay)
+            self.assertIs(app.scene, scene)
+            self.assertTrue(scene.paused)
+            self.assertEqual(scene.match.snapshot()["fighters"], frozen)
+            self.assertEqual(app.options["keys"][0]["punch"], "o")
+
+    def test_lan_game_from_lobby_to_victory_and_rematch(self):
+        host_app, client_app = self.make_app(), self.make_app()
+        server = net.HostServer(port=0, discovery_port=0)
+        host_app.go(lobby.HostLobby(host_app, 1, server))
+        join = lobby.JoinScreen(client_app)
+        client_app.go(join)
+        join.connect("127.0.0.1", server.port)
+
+        def frames(n=1):
+            for _ in range(n):
+                host_app.scene.update()
+                client_app.scene.update()
+                time.sleep(0.001)
+
+        def both_fighting():
+            frames()
+            return isinstance(host_app.scene, fight.HostFight) and \
+                isinstance(client_app.scene, fight.ClientFight)
+
+        _wait(both_fighting)
+        host, client = host_app.scene, client_app.scene
+        frames(C.INTRO_FRAMES + 5)
+        self.assertEqual(client.match.level, 1)
+        # Both PCs show the host's random backdrop.
+        self.assertIsNotNone(host.match.backdrop)
+        self.assertEqual(client.match.backdrop, host.match.backdrop)
+        first_backdrop = host.match.backdrop
+
+        # The red flash and air cooldown reach the client.
+        host.match.fighters[1].flash = 20
+        host.match.fighters[0].air_cooldown = 200
+        frames(3)
+        time.sleep(0.02)
+        frames(1)
+        self.assertGreater(client.match.fighters[1].flash, 0)
+        self.assertGreater(client.match.fighters[0].air_cooldown, 150)
+
+        # A dash and its count travel over the network.
+        for mask in (sim.LEFT, 0, sim.LEFT):
+            client.local_input = lambda player, mask=mask: mask
+            for _ in range(3):
+                frames()
+                time.sleep(0.01)
+        client.local_input = lambda player: 0
+        frames(5)
+        self.assertEqual((host.match.fighters[1].dashes, client.match.fighters[1].dashes), (1, 1))
+
+        # Opening settings mid-fight keeps the connection and the match going.
+        for scene in (host, client):
+            scene.paused = True
+            scene.open_settings()
+            before = client.match.phase_timer
+            frames(20)
+            self.assertNotEqual(client.match.phase_timer, before)
+            self.assertFalse(scene.connection.closed)
+            scene.draw(scene.app.canvas)
+            scene.show_overlay(None)
+            scene.paused = False
+
+        # The client's punch key reaches the host and hurts the host fighter.
+        a, b = face_off(host.match)
+        a.health = 6
+        client.local_input = lambda player: sim.PUNCH
+        _wait(lambda: frames() or client.match.phase == "match_over", 10)
+        self.assertEqual((host.match.winner, client.match.winner), (1, 1))
+        host.draw(host_app.canvas)
+        client.draw(client_app.canvas)
+
+        host.rematch()
+        client.rematch()
+        _wait(lambda: frames() or (client.match.phase == "intro" and not client.wants_rematch))
+        # A rematch is a new game, so it gets a different backdrop on both PCs.
+        self.assertNotEqual(host.match.backdrop, first_backdrop)
+        self.assertEqual(client.match.backdrop, host.match.backdrop)
+        self.assertEqual(host.match.fighters[0].health, C.MAX_HEALTH)
+
+        client_app.go(menus.MainMenu(client_app))
+        _wait(lambda: frames() or isinstance(host_app.scene, menus.Notice))
+
+
+if __name__ == "__main__":
+    unittest.main()

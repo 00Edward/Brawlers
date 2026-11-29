@@ -1,0 +1,13 @@
+# Python
+__pycache__/
+*.pyc
+
+# Local to each PC
+settings.json
+game.log
+
+# Your own music (often copyrighted) and voice recordings stay on this PC
+music/*
+!music/.gitkeep
+scenes/
+callouts/

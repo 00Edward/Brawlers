@@ -1,0 +1,490 @@
+"""Dialogue scenes: the library, the recorder, the close-up screen and the studio.
+
+The microphone is always replaced by a fake here; these tests never record.
+"""
+
+import array
+import json
+import math
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+import wave
+from unittest import mock
+
+os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import pygame  # noqa: E402
+
+from game import config as C, cutscene, fight, loading, menus, scenes, settings, studio, voice  # noqa: E402
+from game.app import App  # noqa: E402
+
+
+def tone(seconds, loud=12000, silence=0.0):
+    count = int(voice.RATE * seconds)
+    quiet = bytes(2 * int(voice.RATE * silence))
+    return quiet + array.array("h", (int(loud * math.sin(i / 12))
+                                     for i in range(count))).tobytes()
+
+
+def wav(path, seconds, silence=0.0):
+    with wave.open(path, "wb") as out:
+        out.setnchannels(1)
+        out.setsampwidth(2)
+        out.setframerate(voice.RATE)
+        out.writeframes(tone(seconds, silence=silence))
+    return path
+
+
+class FakeMic:
+    """Delivers a tone as soon as it is opened."""
+
+    def __init__(self, seconds=2.0, loud=12000, silence=0.0):
+        self.data = tone(seconds, loud, silence)
+        self.closed = False
+
+    def __call__(self, callback):
+        for start in range(0, len(self.data), 2048):
+            callback(self.data[start:start + 2048])
+        return self
+
+    def close(self):
+        self.closed = True
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.temp, ignore_errors=True)
+        for patch in (mock.patch.object(settings, "save", lambda *a, **k: None),
+                      mock.patch.object(C, "SCENES_DIR", os.path.join(self.temp, "scenes")),
+                      mock.patch.object(C, "CALLOUTS_DIR", os.path.join(self.temp, "callouts"))):
+            patch.start()
+            self.addCleanup(patch.stop)
+        options = settings.defaults()
+        options["fullscreen"] = False
+        self.app = App(options)
+
+    def key(self, code, unicode=""):
+        self.app.handle(pygame.event.Event(pygame.KEYDOWN, key=code, unicode=unicode,
+                                           mod=0, scancode=0))
+
+    def clip(self, seconds, name="clip.wav", silence=0.0):
+        return wav(os.path.join(self.temp, name), seconds, silence)
+
+
+class LibraryTests(Base):
+    def test_first_run_has_one_selected_scene(self):
+        found = self.app.scenes.all()
+        self.assertEqual([s.id for s in found], [self.app.options["practice_scene"]])
+
+    def test_lines_must_be_under_eight_seconds(self):
+        scene = self.app.scenes.create()
+        with self.assertRaisesRegex(scenes.SceneError, "under 8"):
+            scene.set_clip(0, self.clip(8.2))
+        self.assertIsNone(scene.clip(0))
+        scene.set_clip(0, self.clip(7.8))
+        self.assertTrue(scene.clip(0))
+
+    def test_make_edit_reload_and_delete(self):
+        library = self.app.scenes
+        scene = library.create()
+        scene.set_clip(1, self.clip(1))
+        scene.set_clip(0, self.clip(1))
+        scene.set_clip(0, self.clip(2))  # replaces
+        scene.rename("  Rooftop trash talk  ")
+        loaded = library.load(scene.id)
+        self.assertEqual(loaded.name, "Rooftop trash talk")
+        self.assertEqual([l["speaker"] for l in loaded.lines], [0, 1])
+        loaded.clear_clip(0)
+        self.assertEqual((library.load(scene.id).clip(0), loaded.clip(1) is not None), (None, True))
+        library.delete(loaded)
+        self.assertIsNone(library.load(scene.id))
+        self.assertFalse(os.path.exists(scene.folder))
+
+    def test_bad_files_are_rejected(self):
+        scene = self.app.scenes.create()
+        junk = os.path.join(self.temp, "junk.wav")
+        with open(junk, "wb") as handle:
+            handle.write(b"not audio")
+        for path in (junk, os.path.join(self.temp, "missing.wav"), __file__):
+            with self.assertRaises(scenes.SceneError):
+                scene.set_clip(0, path)
+
+    def test_a_scene_cannot_point_outside_its_folder(self):
+        scene = self.app.scenes.create()
+        with open(os.path.join(scene.folder, "scene.json"), "w") as handle:
+            json.dump({"name": "x", "lines": [{"speaker": 0, "audio": "../../secret.wav"}]}, handle)
+        self.assertEqual(self.app.scenes.load(scene.id).lines, [])
+        self.assertIsNone(self.app.scenes.load(".."))
+
+
+class RecorderTests(Base):
+    def test_recording_is_capped_below_the_limit(self):
+        mic = FakeMic(seconds=12)
+        recorder = voice.Recorder(mic)
+        self.assertTrue(recorder.full)
+        path = os.path.join(self.temp, "take.wav")
+        recorder.stop(path)
+        self.assertTrue(mic.closed)
+        self.assertLess(scenes.clip_seconds(path), C.MAX_LINE_SECONDS)
+        self.app.scenes.create().set_clip(0, path)
+
+    def test_recordings_start_right_where_the_voice_does(self):
+        recorder = voice.Recorder(FakeMic(seconds=1.0, silence=0.7))
+        path = os.path.join(self.temp, "take.wav")
+        recorder.stop(path)
+        self.assertAlmostEqual(scenes.clip_seconds(path), 1.0 + voice.PRE_ROLL, delta=0.02)
+
+    def test_old_clips_with_silence_still_play_at_once(self):
+        path = self.clip(1.0, silence=0.8)
+        self.assertAlmostEqual(voice.load_trimmed(path).get_length(),
+                               1.0 + voice.PRE_ROLL, delta=0.02)
+
+    def test_callouts_are_loaded_once_and_trimmed(self):
+        scenes.set_callout("gravity_kick", self.clip(1.0, silence=0.7))
+        self.app.audio.preload_callouts()
+        first = self.app.audio._callout_sound("gravity_kick")
+        self.assertIs(self.app.audio._callout_sound("gravity_kick"), first)
+        self.assertLess(first.get_length(), 1.1)
+        scenes.set_callout("gravity_kick", self.clip(2.0, name="other.wav"))
+        self.assertIsNot(self.app.audio._callout_sound("gravity_kick"), first)
+
+    def test_silence_is_not_saved(self):
+        recorder = voice.Recorder(FakeMic(loud=0))
+        with self.assertRaisesRegex(scenes.SceneError, "Nothing was heard"):
+            recorder.stop(os.path.join(self.temp, "take.wav"))
+
+
+class CutsceneTests(Base):
+    def finish_loading(self):
+        """Practice shows the loading screen, then the fight."""
+        self.assertIsInstance(self.app.scene, loading.LoadingScene)
+        for _ in range(loading.LOADING_FRAMES):
+            self.app.frame()
+        self.assertIsInstance(self.app.scene, fight.PracticeFight)
+    def go_to_practice(self):
+        menu = menus.MainMenu(self.app)
+        self.app.go(menu)
+        next(i for i in menu.items.items if i.text() == "PRACTICE").action()
+        self.key(pygame.K_RETURN)  # pick the stage
+
+    def test_practice_shows_the_scene_then_starts(self):
+        self.go_to_practice()
+        scene = self.app.scene
+        self.assertIsInstance(scene, cutscene.DialogueScene)
+        for _ in range(scene.length):
+            self.app.frame()
+        self.finish_loading()
+
+    def test_scene_can_be_skipped_but_not_instantly(self):
+        self.go_to_practice()
+        self.key(pygame.K_RETURN)
+        self.assertIsInstance(self.app.scene, cutscene.DialogueScene)
+        for _ in range(cutscene.SKIP_AFTER):
+            self.app.frame()
+        self.key(pygame.K_RETURN)
+        self.finish_loading()
+
+    def test_no_selected_scene_goes_straight_to_practice(self):
+        self.app.options["practice_scene"] = ""
+        self.go_to_practice()
+        self.finish_loading()
+
+    def test_lines_play_one_after_the_other(self):
+        scene = self.app.scenes.create()
+        scene.set_clip(0, self.clip(2))
+        scene.set_clip(1, self.clip(3))
+        screen = cutscene.DialogueScene(self.app, scene, lambda: None)
+        (s1, e1, who1, sound1, levels), (s2, e2, who2, sound2, _) = screen.parts
+        self.assertEqual((who1, who2, e1 - s1, e2 - s2), (0, 1, 2 * C.FPS, 3 * C.FPS))
+        self.assertGreater(s2, e1)
+        self.assertTrue(sound1 and sound2 and max(levels) == 1)
+        self.app.go(screen)
+        for _ in range(s1 + 30):
+            self.app.frame()
+        self.assertEqual(screen.current()[2], 0)
+
+
+class StudioTests(Base):
+    def editor(self, mic=None):
+        scene = self.app.scenes.create()
+        editor = studio.SceneEditor(self.app, scene, mic)
+        self.app.go(editor)
+        return editor
+
+    def press(self, editor, row, column=0):
+        editor.row, editor.column = row, column
+        self.key(pygame.K_RETURN)
+
+    def test_record_a_line_with_countdown(self):
+        mic = FakeMic()
+        editor = self.editor(mic)
+        self.press(editor, 0, 1)  # Record, WHITE
+        self.assertIsNone(editor.recorder)  # microphone not open yet
+        for _ in range(studio.COUNTDOWN):
+            self.app.frame()
+        self.assertIsNotNone(editor.recorder)
+        self.app.frame()
+        self.key(pygame.K_RETURN)
+        self.assertTrue(mic.closed)
+        self.assertAlmostEqual(editor.lengths[1], 2 - 0.12, delta=0.05)
+        self.assertIsNone(editor.lengths[0])
+
+    def test_escape_cancels_and_keeps_the_old_line(self):
+        editor = self.editor(FakeMic())
+        editor.scene.set_clip(0, self.clip(3))
+        editor.measure()
+        self.press(editor, 0, 0)
+        for _ in range(studio.COUNTDOWN):
+            self.app.frame()
+        self.key(pygame.K_ESCAPE)
+        self.assertIs(self.app.scene, editor)
+        self.assertAlmostEqual(scenes.clip_seconds(editor.scene.clip(0)), 3, delta=0.05)
+
+    def test_missing_microphone_is_reported(self):
+        def broken(callback):
+            raise scenes.SceneError("No microphone was found")
+        editor = self.editor(broken)
+        self.press(editor, 0)
+        for _ in range(studio.COUNTDOWN):
+            self.app.frame()
+        self.assertFalse(editor.busy)
+        self.assertEqual(self.app.message[0], "No microphone was found")
+
+    def test_rename_choose_preview_and_delete(self):
+        editor = self.editor()
+        scene_id = editor.scene.id
+        self.press(editor, 6, 0)  # rename
+        for _ in range(len(editor.typing)):
+            self.key(pygame.K_BACKSPACE)
+        for letter in "Wasd":  # menu keys are just letters while typing
+            self.key(pygame.key.key_code(letter.lower()), letter)
+        self.key(pygame.K_RETURN)
+        self.assertEqual(self.app.scenes.load(scene_id).name, "Wasd")
+
+        self.press(editor, 5, 1)  # use before Practice
+        self.assertEqual(self.app.options["practice_scene"], scene_id)
+
+        self.press(editor, 5, 0)  # preview, skip, back in the editor
+        self.assertIsInstance(self.app.scene, cutscene.DialogueScene)
+        for _ in range(cutscene.SKIP_AFTER):
+            self.app.frame()
+        self.key(pygame.K_ESCAPE)
+        editor = self.app.scene
+        self.assertIsInstance(editor, studio.SceneEditor)
+
+        self.press(editor, 6, 1)  # delete needs two presses
+        self.assertTrue(self.app.scenes.load(scene_id))
+        self.key(pygame.K_RETURN)
+        self.assertIsNone(self.app.scenes.load(scene_id))
+        self.assertEqual(self.app.options["practice_scene"], "")
+        self.assertIsInstance(self.app.scene, studio.SceneList)
+
+    def test_list_pages_and_new_scene(self):
+        for _ in range(8):
+            self.app.scenes.create()
+        listing = studio.SceneList(self.app)
+        self.app.go(listing)
+        self.app.frame()
+        listing.turn(1)
+        self.app.frame()
+        listing.new()
+        self.assertIsInstance(self.app.scene, studio.SceneEditor)
+        self.app.frame()
+
+
+class ClipEditorTests(Base):
+    def open_editor(self):
+        scenes.set_callout("gravity_punch", self.clip(2.0, silence=0.5))
+        screen = studio.CalloutEditor(self.app)
+        self.app.go(screen)
+        screen.row, screen.column = 3, 0  # Edit clip, GRAVITY PUNCH
+        self.key(pygame.K_RETURN)
+        self.assertIsInstance(self.app.scene, studio.ClipEditor)
+        return self.app.scene
+
+    def test_trim_louder_and_save(self):
+        editor = self.open_editor()
+        self.app.frame()
+        editor.auto_trim()
+        self.assertAlmostEqual(editor.start / editor.rate, 0.5 - voice.PRE_ROLL, delta=0.01)
+        editor.row, editor.column = 0, 3  # End >  (already at the end)
+        self.key(pygame.K_RETURN)
+        editor.row, editor.column = 0, 2  # < End, five times
+        for _ in range(5):
+            self.key(pygame.K_RETURN)
+        editor.row, editor.column = 1, 1
+        self.key(pygame.K_RIGHT)          # 125% volume
+        self.assertEqual(editor.volume, 125)
+        editor.play()
+        self.app.frame()
+        editor.save()
+        self.assertIsInstance(self.app.scene, studio.CalloutEditor)
+        seconds = scenes.clip_seconds(scenes.callout_path("gravity_punch"))
+        self.assertAlmostEqual(seconds, 2.0 + voice.PRE_ROLL - 5 * studio.ClipEditor.NUDGE,
+                               delta=0.02)
+        with wave.open(scenes.callout_path("gravity_punch")) as clip:
+            loudest = max(map(abs, array.array("h", clip.readframes(clip.getnframes()))))
+        self.assertGreater(loudest, 14000)  # 12000 made 25% louder
+
+    def test_drag_markers_with_the_mouse(self):
+        editor = self.open_editor()
+        view = self.app.viewport()
+
+        def at(x):
+            y = editor.WAVE.centery
+            return (view.x + x * view.w / C.WIDTH, view.y + y * view.h / C.HEIGHT)
+        quarter = editor.WAVE.x + editor.WAVE.w // 4
+        self.app.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=at(editor.WAVE.x + 2),
+                                           button=1))
+        self.app.handle(pygame.event.Event(pygame.MOUSEMOTION, pos=at(quarter), rel=(0, 0),
+                                           buttons=(1, 0, 0)))
+        self.app.handle(pygame.event.Event(pygame.MOUSEBUTTONUP, pos=at(quarter), button=1))
+        self.assertAlmostEqual(editor.start / len(editor.samples), 0.25, delta=0.01)
+        self.assertEqual(editor.end, len(editor.samples))
+
+    def test_leaving_with_changes_asks_twice(self):
+        editor = self.open_editor()
+        editor.auto_trim()
+        before = scenes.clip_seconds(scenes.callout_path("gravity_punch"))
+        editor.row, editor.column = 2, 2
+        self.key(pygame.K_RETURN)
+        self.assertIs(self.app.scene, editor)
+        self.key(pygame.K_RETURN)
+        self.assertIsInstance(self.app.scene, studio.CalloutEditor)
+        self.assertEqual(scenes.clip_seconds(scenes.callout_path("gravity_punch")), before)
+
+    def test_scene_lines_can_be_edited_too(self):
+        scene = self.app.scenes.create()
+        scene.set_clip(1, self.clip(1.5, silence=0.6))
+        screen = studio.SceneEditor(self.app, scene)
+        self.app.go(screen)
+        screen.row, screen.column = 3, 1
+        self.key(pygame.K_RETURN)
+        editor = self.app.scene
+        editor.auto_trim()
+        editor.save()
+        self.assertIsInstance(self.app.scene, studio.SceneEditor)
+        self.assertLess(scenes.clip_seconds(scene.clip(1)), 1.6)
+
+
+class MusicButtonTests(Base):
+    def test_skip_and_previous_buttons(self):
+        folder = os.path.join(self.temp, "music")
+        os.makedirs(folder)
+        for name in ("a.wav", "b.wav", "c.wav"):
+            wav(os.path.join(folder, name), 0.5)
+        sound = self.app.audio
+        sound.folder = folder
+        sound.stop()
+        sound.rescan()
+        sound.play("a.wav")
+        screen = menus.SettingsScreen(self.app)
+        self.app.go(screen)
+        labels = [item.text() for item in screen.items.items]
+        skip = labels.index("Skip track  >>")
+        back = labels.index("<<  Previous track")
+        for index, expected in ((skip, "b.wav"), (skip, "c.wav"), (back, "b.wav"),
+                                (back, "a.wav")):
+            screen.items.index = index
+            self.key(pygame.K_RETURN)
+            self.assertEqual(sound.current, expected)
+        self.app.options["shuffle"] = True  # Previous still retraces the order
+        played = []
+        for _ in range(3):
+            screen.items.index = skip
+            self.key(pygame.K_RETURN)
+            played.append(sound.current)
+        screen.items.index = back
+        self.key(pygame.K_RETURN)
+        self.assertEqual(sound.current, played[-2])
+        self.app.frame()
+
+    def test_opening_track_always_plays_first(self):
+        from game import audio
+        folder = os.path.join(self.temp, "music2")
+        os.makedirs(folder)
+        for name in ("a.wav", "b.wav", "z.wav"):
+            wav(os.path.join(folder, name), 0.5)
+        options = settings.defaults()
+        options["opening_track"] = "z.wav"
+        for shuffle in (False, True):
+            options["shuffle"] = shuffle
+            self.assertEqual(audio.Audio(options, folder).current, "z.wav")
+        options["opening_track"], options["shuffle"] = "gone.wav", False  # deleted file: normal order
+        self.assertEqual(audio.Audio(options, folder).current, "a.wav")
+
+    def test_enter_on_track_line_sets_the_opening_track(self):
+        self.app.audio.current = "song.mp3"
+        screen = menus.SettingsScreen(self.app)
+        self.app.go(screen)
+        screen.items.index = 5  # Track
+        self.key(pygame.K_RETURN)
+        self.assertEqual(self.app.options["opening_track"], "song.mp3")
+        self.key(pygame.K_RETURN)
+        self.assertEqual(self.app.options["opening_track"], "")
+
+    def test_buttons_say_when_there_is_nothing_to_play(self):
+        self.app.audio.folder = os.path.join(self.temp, "empty")
+        screen = menus.SettingsScreen(self.app)
+        self.app.go(screen)
+        screen.change_track(1)
+        self.assertEqual(self.app.message[0], "No music added yet")
+
+
+class CalloutTests(Base):
+    def test_record_play_and_delete_a_callout(self):
+        mic = FakeMic(seconds=2)
+        editor = studio.CalloutEditor(self.app, mic)
+        self.app.go(editor)
+        editor.row, editor.column = 0, 1  # Record GRAVITY KICK
+        self.key(pygame.K_RETURN)
+        for _ in range(studio.COUNTDOWN + 1):
+            self.app.frame()
+        self.key(pygame.K_RETURN)
+        self.assertTrue(scenes.callout_path("gravity_kick"))
+        self.assertIsNone(scenes.callout_path("gravity_punch"))
+        self.assertTrue(self.app.audio.callout("gravity_kick"))
+        self.assertFalse(self.app.audio.callout("gravity_punch"))
+        editor.row, editor.column = 4, 1  # Delete, twice
+        self.key(pygame.K_RETURN)
+        self.key(pygame.K_RETURN)
+        self.assertIsNone(scenes.callout_path("gravity_kick"))
+
+    def test_callouts_must_be_short(self):
+        with self.assertRaisesRegex(scenes.SceneError, "under 4"):
+            scenes.set_callout("gravity_punch", self.clip(4.5))
+        recorder = voice.Recorder(FakeMic(seconds=9), C.MAX_CALLOUT_SECONDS)
+        path = os.path.join(self.temp, "take.wav")
+        recorder.stop(path)
+        scenes.set_callout("gravity_punch", path)
+        self.assertLess(scenes.clip_seconds(scenes.callout_path("gravity_punch")), 4)
+
+    def test_a_gravity_hit_says_the_recorded_line(self):
+        scenes.set_callout("gravity_punch", self.clip(1))
+        scene = fight.PracticeFight(self.app, 0)
+        self.app.go(scene)
+        said = []
+        self.app.audio.callout = said.append
+        scene.effects([("hit", 300, 250), ("smash", 300, 250), ("gravity_punch", 300, 250)])
+        self.assertEqual(said, ["gravity_punch"])
+        self.assertEqual(scene.view.popup[0], "GRAVITY PUNCH!")
+        self.app.frame()
+
+    def test_studio_list_opens_callouts(self):
+        listing = studio.SceneList(self.app)
+        self.app.go(listing)
+        listing.callouts()
+        self.assertIsInstance(self.app.scene, studio.CalloutEditor)
+        self.app.frame()
+        self.key(pygame.K_ESCAPE)
+        self.assertIsInstance(self.app.scene, studio.SceneList)
+
+
+if __name__ == "__main__":
+    unittest.main()

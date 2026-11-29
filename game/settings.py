@@ -1,0 +1,96 @@
+"""Player settings, saved to settings.json. A missing or damaged file, or a bad
+value in it, falls back to the default instead of stopping the game."""
+
+import copy
+import json
+import logging
+import os
+
+from . import config as C
+
+ACTIONS = ("left", "right", "up", "down", "sprint", "punch", "kick", "block")
+
+DEFAULT_KEYS = (
+    {"left": "a", "right": "d", "up": "w", "down": "s", "sprint": "left shift",
+     "punch": "g", "kick": "v", "block": "left alt"},
+    {"left": "left", "right": "right", "up": "up", "down": "down",
+     "sprint": "right ctrl", "punch": ",", "kick": ".", "block": "/"},
+)
+
+# Earlier versions' defaults. A save that still holds exactly one of these was
+# never customised, so it moves to the current defaults.
+_OLD_P2 = {"left": "left", "right": "right", "up": "up", "down": "down",
+           "sprint": "right ctrl"}
+_OLD_P1 = {"left": "a", "right": "d", "up": "w", "down": "s", "sprint": "left shift"}
+OLD_DEFAULT_KEYS = (
+    [dict(_OLD_P1, punch="f", kick="g", block="h"),
+     dict(_OLD_P2, punch="j", kick="k", block="l")],
+    [dict(_OLD_P1, punch="p", kick="k", block="left alt"),
+     dict(_OLD_P2, punch=",", kick=".", block="/")],
+)
+
+DEFAULTS = {
+    "fullscreen": True,
+    "music_on": True,
+    "music_volume": 7,      # 0-10
+    "sfx_volume": 7,        # 0-10
+    "shuffle": False,
+    "rounds_to_win": 2,     # 1-3
+    "round_seconds": 99,    # 0 (no limit), 60 or 99
+    "last_ip": "",
+    "opening_track": "",  # music file that always plays first when the game opens
+    "practice_scene": "scene_1",  # dialogue played before Practice; "" for none
+    "keys": DEFAULT_KEYS,
+}
+
+
+def defaults():
+    data = copy.deepcopy(DEFAULTS)
+    data["keys"] = [dict(k) for k in DEFAULT_KEYS]
+    return data
+
+
+def load(path=C.SETTINGS_FILE):
+    data = defaults()
+    try:
+        with open(path, encoding="utf-8") as handle:
+            saved = json.load(handle)
+        if not isinstance(saved, dict):
+            raise ValueError("settings file is not an object")
+    except FileNotFoundError:
+        return data
+    except (OSError, ValueError):
+        logging.warning("Could not read settings; using defaults", exc_info=True)
+        return data
+
+    for key in ("fullscreen", "music_on", "shuffle"):
+        if isinstance(saved.get(key), bool):
+            data[key] = saved[key]
+    ranges = {"music_volume": range(11), "sfx_volume": range(11),
+              "rounds_to_win": (1, 2, 3), "round_seconds": (0, 60, 99)}
+    for key, allowed in ranges.items():
+        if type(saved.get(key)) is int and saved[key] in allowed:
+            data[key] = saved[key]
+    if isinstance(saved.get("practice_scene"), str):
+        data["practice_scene"] = saved["practice_scene"][:64]
+    if isinstance(saved.get("opening_track"), str):
+        data["opening_track"] = os.path.basename(saved["opening_track"])[:200]
+    if isinstance(saved.get("last_ip"), str):
+        data["last_ip"] = saved["last_ip"][:64]
+    keys = saved.get("keys")
+    if isinstance(keys, list) and len(keys) == 2 and keys not in OLD_DEFAULT_KEYS:
+        for player, chosen in enumerate(keys):
+            if not isinstance(chosen, dict):
+                continue
+            for action in ACTIONS:
+                if isinstance(chosen.get(action), str):
+                    data["keys"][player][action] = chosen[action]
+    return data
+
+
+def save(data, path=C.SETTINGS_FILE):
+    try:
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(data, handle, indent=2)
+    except OSError:
+        logging.warning("Could not save settings", exc_info=True)
