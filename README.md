@@ -1,166 +1,186 @@
 # Mono Brawl
 
-A two-player platform fighting game: a black fighter against a white fighter.
+A pixel-art platform fighting game for Windows. A black fighter and a white
+fighter brawl across stationary platforms with punches, kicks, combos, sweeps,
+dashes and leaping air attacks. Play against a practice dummy on your own, or
+against a friend over your home network (LAN).
 
-## Run
+![A roundhouse kick landing in Practice](docs/images/roundhouse.png)
 
-Double-click **Mono Brawl** on the desktop. To run it by hand instead:
+## Contents
+
+- [Quick start](#quick-start)
+- [Controls](#controls)
+- [Game modes](#game-modes)
+- [Documentation](#documentation)
+- [Troubleshooting](#troubleshooting)
+- [Project facts](#project-facts)
+
+## Quick start
+
+You need a Windows PC with a keyboard. This takes about five minutes the first time.
+
+### 1. Install Python
+
+Download Python 3 from [python.org/downloads](https://www.python.org/downloads/)
+and run the installer. On its first screen, tick **Add python.exe to PATH**,
+then click **Install Now**.
+
+To check that it worked, open **PowerShell** (press the Windows key, type
+PowerShell, press Enter) and run:
+
+```powershell
+python --version
+```
+
+It should print a version such as `Python 3.14.3`. If it says the command is not
+found, close PowerShell, open a new one and try again.
+
+### 2. Get the game
+
+**Option A, with Git:** in PowerShell, go to the folder where you want the game
+and run:
+
+```powershell
+git clone https://github.com/00Edward/Brawlers.git
+```
+
+This makes a folder called `Brawlers`.
+
+**Option B, without Git:** on the [repository page](https://github.com/00Edward/Brawlers)
+click **Code**, then **Download ZIP**. Right-click the downloaded file, choose
+**Extract All**, and open the extracted `Brawlers-main` folder.
+
+### 3. Install the one dependency
+
+In PowerShell, go into the game folder (the one that contains `main.py` and
+`requirements.txt`) and install it:
+
+```powershell
+cd Brawlers
+```
 
 ```powershell
 pip install -r requirements.txt
 ```
 
+(For the ZIP download, use `cd Brawlers-main` instead, from the folder you
+extracted it into.)
+
+### 4. Play
+
+From the same folder:
+
 ```powershell
 python main.py
 ```
 
-If you move this folder, run `python tools/make_shortcut.py` to fix the shortcut.
+The game opens full screen. To get a **Mono Brawl** icon on your desktop that
+starts the game with a double-click, run this once from the same folder:
 
-## Controls (see and change them in Settings > Controls)
+```powershell
+python tools/make_shortcut.py
+```
+
+If you later move the game folder, run that command again to fix the shortcut.
+
+### First things to try
+
+1. Choose **PRACTICE**, pick a stage, and fight the dummy, which stands still and
+   comes back after every knockout.
+2. Try the combo **G, G, V** (punch, punch, kick). The last hit becomes a
+   roundhouse.
+3. Hold **Left Shift** and **D** to sprint, then press and *hold* **V** for a
+   flying kick.
+
+## Controls
+
+All keys can be changed in **Settings > Controls**.
 
 | Action | Key |
 |---|---|
-| Move | A / D |
+| Move left / right | A / D |
 | Jump | W |
 | Duck (hold) | S |
-| Drop off a platform | Double-tap S |
-| Sweep | Hold S, press V |
-| Sprint (hold) | Left Shift |
+| Drop down through a platform | Double-tap S |
+| Sprint (hold) | Left Shift + A or D |
 | Dash | Double-tap A or D |
 | Punch | G |
 | Kick | V |
 | Block (hold, on the ground) | Left Alt |
+| Sweep | Hold S, press V |
+| Jumping punch / flying kick | While sprinting, press and hold G / V |
+| Dive during a leap | S |
 
-**Ctrl + Shift + Q** quits the game immediately, from any screen.
+| Anywhere in the game | Key |
+|---|---|
+| In-game menu (Resume, Settings, Leave match) | Esc |
+| Full screen on/off | F11 |
+| Next music track | F5 |
+| Quit immediately | Ctrl + Shift + Q |
 
-Esc opens the in-game menu (Resume, Settings, Leave match). This pauses
-practice fights; a LAN fight keeps running. F5 skips to the next music track,
-F11 toggles full screen.
+Menus work with the arrow keys or W/S plus Enter, or with the mouse.
 
-The second player on the same keyboard is switched off for now, so **Local
-Versus** is hidden: play another person over LAN. To bring it back, set
-`LOCAL_PLAYERS = 2` in `game/config.py`.
+The full move list, with damage numbers, is in
+[docs/HOW_TO_PLAY.md](docs/HOW_TO_PLAY.md).
 
-Settings has separate music and gameplay volume controls.
+## Game modes
 
-## Practice
+| Mode | What it is |
+|---|---|
+| **Practice** | You against a dummy that stands still and respawns after a knockout. No timer, no rounds. A short voiced dialogue scene plays first (you can skip it). |
+| **Host LAN Game** | Host a match for a friend on the same home network. You play Black. |
+| **Join LAN Game** | Join a friend's match. You play White. |
+| **Scene Studio** | Record or import voice lines for the dialogue scenes and the in-fight callouts, and edit them. |
+| **Settings** | Full screen, music and gameplay volume, music tracks, round rules and key bindings. Also available mid-fight from the Esc menu. |
 
-**Practice** on the main menu puts you (Player 1 keys) against a dummy that just
-stands there. It respawns with full health shortly after a knockout. There is no
-timer or round count; press Esc to leave.
+A two-players-on-one-keyboard mode exists but is switched off for now; see
+[docs/CUSTOMIZING.md](docs/CUSTOMIZING.md#local-two-player).
 
-## Dialogue scenes (Scene Studio)
+### Playing a friend over LAN (short version)
 
-Before a Practice fight, a close-up scene shows both fighters split by a
-lightning bolt while they say their lines. Black speaks first, then White. Press
-Enter or Esc to skip it.
+1. Both PCs install the game as above, from the same version of this repository.
+2. One player picks **Host LAN Game** and a stage. The screen shows that PC's IP
+   address.
+3. The other picks **Join LAN Game** and chooses the game from the list, or
+   types the host's IP address and presses Enter.
+4. If Windows Firewall asks, click **Allow** for **private networks** on both PCs.
 
-Make your own under **Scene Studio** on the main menu:
+Step-by-step help and fixes for connection problems are in
+[docs/LAN.md](docs/LAN.md).
 
-* **+ New scene**, then for each fighter **Record** (3-2-1 countdown, Enter to
-  finish) or **Import file** (WAV, MP3, OGG, FLAC). Each line must be under
-  8 seconds; a fighter can have one line per scene.
-* **Play**, **Preview scene**, **Rename**, **Delete line** and **Delete scene**
-  for editing. Delete buttons need a second press.
-* **Edit clip** opens the clip editor: drag the green start and red end
-  markers on the waveform (or nudge them with the buttons), **Auto trim
-  silence**, change the volume, **Play**, then **Save**. It works for scene lines
-  and callout voices alike.
-* New recordings are trimmed automatically so the voice starts the moment the
-  line plays; older clips skip their leading silence when played.
-* **Plays before Practice: YES** picks the scene used. Only one can be picked;
-  with none, Practice starts straight away.
+![GRAVITY KICK! from the top platform](docs/images/gravity_kick.png)
 
-Voices follow the gameplay volume, and the music turns down while a scene plays.
-The microphone is only open while the RECORDING screen is showing. If nothing is
-heard, check Windows Settings > Privacy & security > Microphone, and allow
-desktop apps.
+## Documentation
 
-Each scene is a folder in `scenes/` (a `scene.json` plus `black.*` and
-`white.*` clips), so you can back them up or copy them to another PC.
+| Page | Covers |
+|---|---|
+| [How to play](docs/HOW_TO_PLAY.md) | Every move, damage numbers, combos, the screen meters, rounds and winning |
+| [LAN play](docs/LAN.md) | Setting up a match between two PCs, firewall, troubleshooting |
+| [Scene Studio](docs/SCENE_STUDIO.md) | Dialogue scenes, callout voice lines, recording, the clip editor, where files are kept |
+| [Customizing](docs/CUSTOMIZING.md) | Your own music, backdrop photos, settings, key bindings |
+| [Development](docs/DEVELOPMENT.md) | How the code is organised, running the tests, changing the rules |
 
-## Backgrounds and loading screens
+## Troubleshooting
 
-Every fight gets a random photo from the `backdrops` folder (20 Greek and Roman
-scenes to start with). Each one is shown once before any comes round again, and
-the same one never plays twice in a row.
+| Problem | Fix |
+|---|---|
+| `python` is not recognised | Reinstall Python and tick **Add python.exe to PATH**, then open a new PowerShell. `py main.py` often works too. |
+| `pip` says it cannot find `requirements.txt` | You are in the wrong folder. Run `dir` and `cd` into the folder that lists `main.py`. Or install directly: `pip install pygame-ce` |
+| `No module named pygame` | Run `pip install -r requirements.txt` again, using the same Python that runs the game. |
+| The game is stuck full screen or frozen | Press **Ctrl + Shift + Q** to quit, or **F11** to switch to a window. |
+| Some key presses go missing | Some keyboards cannot register many keys at once. Rebind keys in **Settings > Controls**. |
+| No music | The game ships without music. Add your own; see [Customizing](docs/CUSTOMIZING.md#your-music). |
+| Recording says "Nothing was heard" | Windows Settings > Privacy & security > Microphone: turn on access for desktop apps. |
+| Something else went wrong | Look in `game.log` in the game folder; the error is written there. |
 
-* **Practice:** a loading screen shows the photo full size with the stage name and
-  a tip, then fades into the fight. Enter skips it after a moment; Esc goes back.
-* **LAN games:** the photo covers the start of round 1 with "ROUND 1" on top,
-  then fades into the fight. The host picks it and both PCs show the same one.
-  A rematch gets a new photo.
-* In the fight itself the photo is toned down to mid brightness so both the black
-  and the white fighter stay easy to see. The platforms and floor take its colours.
-* The stage you choose (Rooftops or Courtyard) still sets the platform layout.
+## Project facts
 
-To add your own, drop JPG or PNG files into `backdrops` (16:9 looks best; other
-shapes are cropped to fit). The file name becomes the caption, so
-`cape_sounion.jpg` shows as CAPE SOUNION. With the folder empty, the original
-drawn stages come back. For LAN games, both PCs need the same pictures; if the
-client is missing one, it just shows the drawn stage.
-
-## Rules
-
-* Punch is fast and does 6 damage. Kick is slower, reaches further and does 11.
-* **Combo: punch, punch, kick.** The kick becomes a roundhouse that does 18
-  damage. Press each button separately; you do not need exact timing. If the
-  first punch lands at close range, the rest of the combo follows through unless
-  something interrupts it. Blocking stops it.
-* **Duck** to let punches and roundhouses pass over you. Normal kicks still hit.
-* **Sweep** (duck + kick): 8 damage and knocks the opponent down. Nothing can
-  hurt a fallen fighter until they are back on their feet. Jump over it or block it.
-* **Leaping attacks:** while sprinting, press and *hold* Punch for a jumping
-  punch or Kick for a flying kick. Start from anywhere: you fly toward the
-  opponent, up to three quarters of the stage, sinking slightly as you go. The
-  farther away you start, the harder it hits (jump punch 8 to 22, flying kick
-  10 to 26). A quick tap still gives the normal attack. They share a 5 second
-  cooldown, shown under the dash meter.
-* **Dive:** press or hold S during a leap to plunge down at a steep angle.
-  Holding S carries you through platforms; a tap lands on the next one below.
-* **Gravity hits:** leap from a platform and strike someone lower down for bonus
-  damage (more the bigger the drop). The victim flashes violet, the lightning
-  turns violet and GRAVITY PUNCH! or GRAVITY KICK! pops up. Record a voice line
-  for each pop-up in Scene Studio > Callout voices (under 4 seconds); recorded
-  lines are kept in the `callouts` folder.
-* Heavy hits (roundhouse and leaping attacks) burst into sparks, light the
-  screen with lightning, rumble it and flash the victim red.
-* Dash: a quick burst left or right, on the ground or in the air. You get two;
-  after the second, both come back 20 seconds later. The meter under each health
-  bar shows what is left. Dashes reset each round.
-* Blocking stops all damage. You cannot block in the air.
-* First to 2 round wins (1-3 in Settings). On time up, more health wins.
-
-## LAN play
-
-1. Both PCs need this folder and must be on the same home network.
-2. One player: **Host LAN Game**, pick a stage. The host plays black.
-3. Other player: **Join LAN Game**, choose the game in the list, or type the
-   host's IP address shown on the host screen.
-4. If Windows Firewall asks, allow Python on **private** networks.
-
-Each player uses the Player 1 keys on their own PC. The host's round settings
-apply. Ports used: TCP 50707, UDP 50708. Connections from outside the local
-network are refused. There is no password, so host only on a network you trust.
-
-## Your music
-
-Put MP3, OGG, WAV or FLAC files in the `music` folder, or use **Settings > Add
-music files**. In windowed mode you can also drag files onto the game. Music
-starts automatically and plays the tracks in turn (or shuffled). Settings has
-**Previous track** and **Skip track** buttons (also in the in-game Settings), and
-F5 skips too. Press Enter (or click) on the **Track** line to make that track
-always open the game; press it again to clear it.
-
-## Art and sound
-
-The fighters, drawn stages and sound effects are generated by the code. The
-photos in `backdrops` were supplied as free to use. To use your own art, change
-`game/sprites.py`. Free CC0 art is available from sites such as kenney.nl and
-opengameart.org (check each item's licence).
-
-## Tests
-
-```powershell
-python -m unittest discover -s tests
-```
+- Written in Python with [pygame-ce](https://pyga.me/); the only dependency.
+- Built and tested on Windows 11 with Python 3.14. The desktop shortcut tool and
+  folder buttons are Windows-only.
+- The fighters, drawn stages and sound effects are generated by the code. The
+  photos in `backdrops/` were supplied as free to use.
+- Music and voice recordings are not included in this repository. Each player
+  adds their own, and they stay on that PC (see `.gitignore`).
+- Run the tests with `python -m unittest discover -s tests`.

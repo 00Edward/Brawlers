@@ -1,0 +1,86 @@
+# Customizing
+
+[Back to the README](../README.md)
+
+## Settings
+
+Open **SETTINGS** from the main menu, or press **Esc** during a fight and choose
+**Settings**. Changes are saved straight away to `settings.json` in the game
+folder. Delete that file to go back to the defaults.
+
+| Setting | Choices |
+|---|---|
+| Full screen | On / off (also F11) |
+| Music | On / off |
+| Music volume | 0% to 100% |
+| Gameplay volume | 0% to 100%; sound effects and voice lines |
+| Shuffle music | On / off |
+| Track | The track playing. Left/Right change it. Enter makes it the opening track (see below). |
+| Previous track / Skip track | Move through your music |
+| Add music files... / Open music folder | See [Your music](#your-music) |
+| Rounds to win | 1, 2 or 3 |
+| Round time | 60, 99 or no limit |
+| Controls (view and change) | See [Key bindings](#key-bindings) |
+
+Round settings changed mid-fight apply from the next match.
+
+## Your music
+
+The game ships without music. To add some:
+
+- **Settings > Add music files...** and choose files, or
+- **Settings > Open music folder** and copy files into it, or
+- in windowed mode (F11), drag music files onto the game window.
+
+MP3, OGG, WAV and FLAC all work. Music starts by itself when the game opens and
+plays the tracks in turn (or shuffled). **F5** or **Skip track** moves on;
+**Previous track** goes back, even when shuffled.
+
+**Opening track:** play the track you want, then press **Enter** (or click) on
+the **Track** line in Settings. It shows `(opens game)` and from then on always
+plays first when the game starts. Press it again to clear the choice.
+
+Your music stays on your PC; it is not uploaded to GitHub.
+
+## Backdrop photos
+
+Every fight uses a random photo from the `backdrops` folder as its background,
+toned down so both fighters stand out. Practice shows it full size on a loading
+screen first, and LAN games show it over the start of round 1. Each photo is
+used once before any repeats.
+
+- **Add your own:** put JPG or PNG files in `backdrops`. 16:9 looks best; other
+  shapes are cropped. The file name becomes the caption, so `cape_sounion.jpg`
+  shows as CAPE SOUNION.
+- **Remove them all** to go back to the drawn Rooftops and Courtyard stages.
+- The stage you pick still decides where the platforms are.
+- For LAN games, both PCs need the same photos to see the same background.
+
+## Key bindings
+
+**Settings > Controls** lists every action and its key. Click a key, or select
+it and press Enter, then press the new key. If that key was already in use, the
+two swap. **Esc** cancels; **Restore default keys** puts everything back.
+Esc, F5 and F11 cannot be assigned.
+
+## Local two-player
+
+A mode for two people on one keyboard exists but is switched off for now. To
+turn it on, open `game/config.py` and change:
+
+```python
+LOCAL_PLAYERS = 1
+```
+
+to `2`. **LOCAL VERSUS** then appears on the main menu, and Settings > Controls
+shows a second column. Player 2's default keys are the arrow keys, Right Ctrl
+(sprint), comma (punch), full stop (kick) and slash (block).
+
+## Desktop shortcut
+
+```powershell
+python tools/make_shortcut.py
+```
+
+Run from the game folder, this creates (or fixes) a **Mono Brawl** shortcut on
+the desktop that starts the game without a console window.
