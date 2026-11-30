@@ -19,6 +19,7 @@ INVULNERABLE = ("down", "getup", "ko")
 LEAPS = tuple(C.AIR_ATTACKS.values())
 GRAVITY_EVENTS = {"jump_punch": "gravity_punch", "flying_kick": "gravity_kick"}
 PHASES = ("intro", "fight", "round_over", "match_over")
+MODES = ("match", "spar", "dojo")  # rounds and a winner / free fight with a KO count / solo
 EVENTS = ("splash", "ring_out", "punch", "kick", "roundhouse", "sweep",
           "jump_punch", "flying_kick", "smash",
           "gravity_punch", "gravity_kick", "hit", "block", "jump", "dash", "ko", "round", "fight")
@@ -33,10 +34,11 @@ class Fighter:
     # Everything the renderer and the LAN client need to know.
     SYNCED = ("x", "y", "vx", "vy", "facing", "health", "state", "timer",
               "on_ground", "wins", "dashes", "dash_cooldown",
-              "air_cooldown", "flash", "gravity_flash", "safe")
+              "air_cooldown", "flash", "gravity_flash", "safe", "kos")
 
     def __init__(self, x, facing):
         self.wins = 0
+        self.kos = 0  # knockouts scored (Spar and Dojo keep count)
         self.reset(x, facing)
 
     def reset(self, x, facing):
@@ -67,6 +69,7 @@ class Fighter:
         self.diving = False
         self.dive_through = False  # Down still held: go through platforms
         self.gravity_flash = False  # the flash is for a gravity hit
+        self.last_hit_by = None  # who to credit if this fighter goes down
 
     def forget_combo(self):
         self.punches = 0      # punches in the current string
@@ -97,29 +100,74 @@ class Fighter:
         return (min(x1, x2), self.y + top, max(x1, x2), self.y + bottom)
 
 
+def spawn_points(level, count):
+    """Where each fighter starts. Two use the stage's own spots; more are
+    spread evenly over the floor."""
+    if count == 2:
+        return tuple(LEVELS[level]["spawns"])
+    left, right = LEVELS[level].get("ground", (0, C.WIDTH))
+    left, right = left + 70, right - 70
+    if count == 1:
+        return ((left + right) / 2,)
+    return tuple(left + (right - left) * i / (count - 1) for i in range(count))
+
+
 class Match:
     def __init__(self, level=0, rounds_to_win=2, round_seconds=99, practice=False,
-                 backdrop=None):
-        # Practice: no intro, rounds or clock; player 2 respawns when knocked out.
-        self.practice = practice
-        if practice:
+                 backdrop=None, fighters=2, mode=None, dummies=()):
+        """mode "match": rounds and a winner. "spar": no rounds or clock,
+        knocked-out fighters come back and knockouts are counted. "dojo"
+        (practice=True): spar for one player against a dummy, who cannot
+        hurt themselves by falling in the sea. dummies: fighters nobody
+        controls; they stand still and never attack."""
+        self.mode = mode or ("dojo" if practice else "match")
+        if self.mode not in MODES or not 1 <= fighters <= C.MAX_FIGHTERS:
+            raise ValueError("bad mode or fighter count")
+        if self.mode == "dojo" and not dummies:
+            dummies = (1,)
+        self.dummies = frozenset(i for i in dummies if 0 <= i < fighters)
+        if self.free:
             rounds_to_win = round_seconds = 0
         self.level = level
         self.backdrop = backdrop  # photo file name in backdrops/, or None
         self.rounds_to_win = rounds_to_win
         self.round_seconds = round_seconds  # 0 means no time limit
-        spawns = LEVELS[level]["spawns"]
-        self.fighters = [Fighter(spawns[0], 1), Fighter(spawns[1], -1)]
+        spawns = spawn_points(level, fighters)
+        middle = C.WIDTH / 2
+        self.fighters = [Fighter(x, 1 if x <= middle else -1) for x in spawns]
         self.round = 0
-        self.winner = None      # match winner: 0 or 1
+        self.winner = None      # match winner: fighter index
         self.round_winner = None
         self.events = []        # (name, x, y) created by the latest step
         self.phase = "intro"
         self.phase_timer = 0
         self.time_left = 0
         self.start_round()
-        if practice:
+        if self.free:
             self.phase = "fight"
+
+    @property
+    def practice(self):
+        return self.mode == "dojo"
+
+    @property
+    def free(self):
+        """No rounds, no clock: fighters just come back after a knockout."""
+        return self.mode in ("spar", "dojo")
+
+    def spawn(self, i):
+        return spawn_points(self.level, len(self.fighters))[i]
+
+    def nearest(self, i, direction=0):
+        """The closest other fighter still standing (ahead of fighter i, if a
+        direction is given and someone is there)."""
+        me = self.fighters[i]
+        others = [f for j, f in enumerate(self.fighters) if j != i]
+        standing = [f for f in others if f.state != "ko"] or others
+        if direction:
+            ahead = [f for f in standing if (f.x - me.x) * direction > 0]
+            standing = ahead or standing
+        return min(standing, key=lambda f: abs(f.x - me.x) + abs(f.y - me.y) * 0.5)
 
     @property
     def platforms(self):
@@ -135,9 +183,9 @@ class Match:
         return left <= x <= right
 
     def start_round(self):
-        spawns = LEVELS[self.level]["spawns"]
-        self.fighters[0].reset(spawns[0], 1)
-        self.fighters[1].reset(spawns[1], -1)
+        for i, fighter in enumerate(self.fighters):
+            x = self.spawn(i)
+            fighter.reset(x, 1 if x <= C.WIDTH / 2 else -1)
         self.round += 1
         self.round_winner = None
         self.phase = "intro"
@@ -147,15 +195,17 @@ class Match:
 
     # ------------------------------------------------------------------ frame
     def step(self, inputs):
-        """Advance one frame. inputs = (player 1 mask, player 2 mask)."""
+        """Advance one frame. inputs = one mask per fighter (missing ones are 0)."""
         self.events = []
         if self.phase == "match_over":
             return
         self.phase_timer += 1
         fighting = self.phase == "fight"
+        inputs = [0 if i in self.dummies or i >= len(inputs) else inputs[i]
+                  for i in range(len(self.fighters))]
         for i, fighter in enumerate(self.fighters):
             mask = inputs[i] if fighting else 0
-            self._control(fighter, self.fighters[1 - i], mask)
+            self._control(fighter, self.nearest(i), mask, i)
             # Remember the real keys so a button held through the intro
             # does not count as a fresh press when the fight starts.
             fighter.prev_input = inputs[i]
@@ -171,8 +221,8 @@ class Match:
                 self.events.append(("fight", C.WIDTH / 2, C.HEIGHT / 2))
         elif self.phase == "fight":
             self._resolve_hits()
-            if self.practice:
-                self._respawn_dummy()
+            if self.free:
+                self._respawn_knocked_out()
             else:
                 self._check_round_end()
         elif self.phase == "round_over":
@@ -183,7 +233,7 @@ class Match:
                     self.start_round()
 
     # --------------------------------------------------------------- controls
-    def _control(self, f, other, mask):
+    def _control(self, f, other, mask, index=0):
         pressed = mask & ~f.prev_input
         direction = (1 if mask & RIGHT else 0) - (1 if mask & LEFT else 0)
         double_tap = self._double_tap(f, pressed)
@@ -276,7 +326,7 @@ class Match:
             return
         sprinting = bool(direction) and bool(mask & SPRINT) and f.on_ground \
             and not mask & DOWN
-        if f.charge and self._charge(f, other, mask, pressed, direction, sprinting):
+        if f.charge and self._charge(f, index, mask, pressed, direction, sprinting):
             return
         # A press only: holding a button never repeats it.
         for bit, name in ((PUNCH, "punch"), (KICK, "kick")):
@@ -325,8 +375,9 @@ class Match:
         else:
             f.set_state("idle")
 
-    def _charge(self, f, other, mask, pressed, direction, sprinting):
+    def _charge(self, f, index, mask, pressed, direction, sprinting):
         """A hit button pressed while running. True if an attack came out."""
+        other = self.nearest(index, direction)
         toward_other = 1 if other.x >= f.x else -1
         bit = PUNCH if f.charge == "punch" else KICK
         if pressed & UP:
@@ -475,7 +526,12 @@ class Match:
 
     def _push_apart(self):
         """Fighters are solid: they cannot stand inside each other."""
-        a, b = self.fighters
+        for _ in range(2):
+            for i, a in enumerate(self.fighters):
+                for b in self.fighters[i + 1:]:
+                    self._separate(a, b)
+
+    def _separate(self, a, b):
         if "ko" in (a.state, b.state) or abs(a.y - b.y) >= C.BODY_H * 0.7:
             return
         gap = b.x - a.x
@@ -497,19 +553,26 @@ class Match:
 
     # ----------------------------------------------------------------- combat
     def _resolve_hits(self):
-        # Find every hit before applying any, so neither player has priority
-        # and two attacks landing on the same frame trade.
+        # Find every hit before applying any, so nobody has priority and
+        # attacks landing on the same frame trade. One swing can catch
+        # several fighters at once.
         hits = []
         for i, attacker in enumerate(self.fighters):
-            defender = self.fighters[1 - i]
             box = attacker.hitbox()
-            if box and defender.state not in INVULNERABLE and not defender.safe \
-                    and overlaps(box, defender.hurtbox()):
-                hits.append((attacker, defender, C.ATTACKS[attacker.state], box))
-        for attacker, defender, attack, box in hits:
-            attacker.has_hit = True
-            if attacker.state in LEAPS:
-                attacker.vx *= 0.25  # contact stops the flight
+            if not box:
+                continue
+            for j, defender in enumerate(self.fighters):
+                if j != i and defender.state not in INVULNERABLE and not defender.safe \
+                        and overlaps(box, defender.hurtbox()):
+                    hits.append((i, attacker, defender, C.ATTACKS[attacker.state], box))
+        struck = set()
+        for i, attacker, defender, attack, box in hits:
+            if i not in struck:
+                struck.add(i)
+                attacker.has_hit = True
+                if attacker.state in LEAPS:
+                    attacker.vx *= 0.25  # contact stops the flight
+            defender.last_hit_by = i
             self._apply_hit(attacker, defender, attack, box)
 
     def _apply_hit(self, attacker, defender, attack, box):
@@ -551,6 +614,7 @@ class Match:
             defender.state = "ko"
             defender.vy = -5.0
             self.events.append(("ko", x, y))
+            self._credit(defender)
         elif attack is C.ATTACKS["sweep"]:
             defender.state = "down"
             defender.vy = -3.0
@@ -560,6 +624,11 @@ class Match:
                 defender.vy = -3.0
 
     # ----------------------------------------------------------------- rounds
+    def _credit(self, loser):
+        """A knockout counts for whoever hit the fighter last."""
+        if loser.last_hit_by is not None:
+            self.fighters[loser.last_hit_by].kos += 1
+
     def _ring_out(self, i):
         """Fell into the sea: lose some health and drop back onto the island."""
         f = self.fighters[i]
@@ -575,41 +644,52 @@ class Match:
             f.set_state("ko")
             f.y = C.HEIGHT + 40.0  # stays under the water
             self.events.append(("ko", f.x, C.WATER_Y))
+            self._credit(f)
             return
         self.events.append(("ring_out", f.x, C.WATER_Y))
-        f.x = float(LEVELS[self.level]["spawns"][i])
+        f.x = float(self.spawn(i))
         f.y = float(C.RESPAWN_Y)
         f.on_ground = False
         f.set_state("fall")
         f.safe = C.SAFE_FRAMES
 
-    def _respawn_dummy(self):
-        player, dummy = self.fighters
-        if dummy.state == "ko" and dummy.timer >= C.RESPAWN_FRAMES:
-            spawn = LEVELS[self.level]["spawns"][1]
-            dummy.reset(spawn, 1 if player.x >= spawn else -1)
-            self.events.append(("round", dummy.x, dummy.y))
+    def _respawn_knocked_out(self):
+        """Dojo and Spar: a knocked-out fighter gets back up, a little later."""
+        for i, f in enumerate(self.fighters):
+            if f.state == "ko" and f.timer >= C.RESPAWN_FRAMES:
+                x = self.spawn(i)
+                other = self.nearest(i)
+                f.reset(x, 1 if other.x >= x else -1)
+                if self.mode == "spar":
+                    f.safe = C.SAFE_FRAMES  # no hitting someone as they appear
+                self.events.append(("round", f.x, f.y))
 
     def _check_round_end(self):
-        a, b = self.fighters
+        """A round ends when one fighter (or none) is left standing, or the
+        clock runs out; then the most health wins."""
         timed_out = False
         if self.round_seconds:
             self.time_left = max(0, self.time_left - 1)
             timed_out = self.time_left == 0
-        if a.health > 0 and b.health > 0 and not timed_out:
+        standing = [i for i, f in enumerate(self.fighters) if f.health > 0]
+        if len(standing) > 1 and not timed_out:
             return
-        if a.health != b.health:
-            self.round_winner = 0 if a.health > b.health else 1
-            champion = self.fighters[self.round_winner]
-            champion.wins += 1
-            if champion.wins >= self.rounds_to_win:
-                self.winner = self.round_winner
+        if standing:
+            best = max(self.fighters[i].health for i in standing)
+            leaders = [i for i in standing if self.fighters[i].health == best]
+            if len(leaders) == 1:  # a tie is a draw: nobody scores
+                self.round_winner = leaders[0]
+                champion = self.fighters[self.round_winner]
+                champion.wins += 1
+                if champion.wins >= self.rounds_to_win:
+                    self.winner = self.round_winner
         self.phase, self.phase_timer = "round_over", 0
 
     # ---------------------------------------------------------------- network
     def snapshot(self):
         return {
-            "level": self.level, "backdrop": self.backdrop,
+            "level": self.level, "backdrop": self.backdrop, "mode": self.mode,
+            "dummies": sorted(self.dummies),
             "rounds_to_win": self.rounds_to_win,
             "round_seconds": self.round_seconds, "round": self.round,
             "winner": self.winner, "round_winner": self.round_winner,
@@ -624,27 +704,31 @@ class Match:
         """Copy a host snapshot. Raises ValueError, KeyError or TypeError if
         the data is not a sensible snapshot; nothing is changed in that case."""
         level = int(data["level"])
-        if not 0 <= level < len(LEVELS) or data["phase"] not in PHASES:
-            raise ValueError("bad level or phase")
+        if not 0 <= level < len(LEVELS) or data["phase"] not in PHASES \
+                or data["mode"] not in MODES:
+            raise ValueError("bad level, phase or mode")
+        count = len(data["fighters"])
+        if not 1 <= count <= C.MAX_FIGHTERS:
+            raise ValueError("bad fighter count")
         winners = []
         for key in ("winner", "round_winner"):
-            if data[key] not in (None, 0, 1):
+            value = data[key]
+            if value is not None and (type(value) is not int or not 0 <= value < count):
                 raise ValueError("bad winner")
-            winners.append(data[key])
+            winners.append(value)
+        dummies = frozenset(int(i) for i in data["dummies"] if 0 <= int(i) < count)
         numbers = [int(data[k]) for k in ("rounds_to_win", "round_seconds", "round",
                                           "phase_timer", "time_left")]
         rows = []
         for row in data["fighters"]:
             (x, y, vx, vy, facing, health, state, timer, ground, wins, dashes, cooldown,
-             air, flash, gravity, safe) = row
+             air, flash, gravity, safe, kos) = row
             if state not in STATES or facing not in (-1, 1):
                 raise ValueError("bad fighter")
             rows.append((float(x), float(y), float(vx), float(vy), facing,
                          int(health), state, int(timer), bool(ground), int(wins),
                          int(dashes), int(cooldown), int(air), int(flash), bool(gravity),
-                         int(safe)))
-        if len(rows) != 2:
-            raise ValueError("need two fighters")
+                         int(safe), int(kos)))
         events = [(n, float(x), float(y)) for n, x, y in data["events"] if n in EVENTS]
         # Only ever a plain picture name; anything else just means no photo.
         backdrop = data.get("backdrop")
@@ -654,6 +738,9 @@ class Match:
             backdrop = None
 
         self.level, self.phase = level, data["phase"]
+        self.mode, self.dummies = data["mode"], dummies
+        if len(self.fighters) != count:
+            self.fighters = [Fighter(0, 1) for _ in range(count)]
         self.backdrop = backdrop
         self.winner, self.round_winner = winners
         (self.rounds_to_win, self.round_seconds, self.round,

@@ -76,14 +76,15 @@ class Item:
 class ItemList:
     """A vertical menu driven by keyboard or mouse."""
 
-    def __init__(self, app, items, top, spacing=30, size=28, width=380):
+    def __init__(self, app, items, top, spacing=30, size=28, width=380, center=C.WIDTH // 2):
         self.app, self.items = app, items
         self.top, self.spacing, self.size = top, spacing, size
         self.width = width
+        self.center = center
         self.index = 0
 
     def rect(self, i):
-        return pygame.Rect(C.WIDTH // 2 - self.width // 2,
+        return pygame.Rect(self.center - self.width // 2,
                            self.top + i * self.spacing - self.spacing // 2,
                            self.width, self.spacing)
 
@@ -126,7 +127,7 @@ class ItemList:
                             item.action()
                             self.app.audio.sfx("menu")
                         else:  # click left or right half to lower or raise
-                            self.activate(-1 if pos[0] < C.WIDTH // 2 else 1)
+                            self.activate(-1 if pos[0] < self.center else 1)
                     elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 3:
                         self.activate(-1)
 

@@ -1,16 +1,18 @@
-# Scene Studio
+# Studio
 
 [Back to the README](../README.md)
 
-Scene Studio is where you voice the game: the dialogue scenes that play before
-Practice, and the callout lines spoken when a move's name pops up mid-fight.
-Open it from **SCENE STUDIO** on the main menu.
+The Studio is where you voice the game. Open **STUDIO** on the main menu; it
+has two tabs:
+
+- **SCENES:** the dialogue scenes that play before the Dojo.
+- **ACTIONS:** the callout lines spoken when a move's name pops up mid-fight.
 
 ## Dialogue scenes
 
 ![A dialogue scene](images/dialogue.png)
 
-Before a Practice fight, a close-up shows both fighters from the chest up, split
+Before a Dojo fight, a close-up shows both fighters from the chest up, split
 by a lightning bolt. Black says their line, then White. The speaker bobs with
 their voice and the listener's side dims. Press **Enter**, **Esc** or click to
 skip.
@@ -22,7 +24,7 @@ without a line still gets a short silent moment.
 
 ![The scene editor](images/scene_studio.png)
 
-1. In Scene Studio, choose **+ New scene** (or pick an existing scene to edit it).
+1. In **STUDIO > SCENES**, choose **+ New scene** (or pick an existing scene to edit it).
 2. Under **BLACK** or **WHITE**:
    - **Record**: a 3-2-1 countdown, then speak. Press **Enter**, **Space** or
      click to finish. Recording also stops by itself just under the limit.
@@ -32,16 +34,16 @@ without a line still gets a short silent moment.
    - **Edit clip**: open the [clip editor](#the-clip-editor).
    - **Delete line**: press twice to confirm.
 3. **Preview scene** plays the whole scene.
-4. **Plays before Practice: YES** makes this the scene shown before Practice.
-   Only one scene can be chosen; set it to NO everywhere to start Practice
+4. **Plays before Dojo: YES** makes this the scene shown before the Dojo.
+   Only one scene can be chosen; set it to NO everywhere to start the Dojo
    straight away.
 5. **Rename** (type, then Enter) and **Delete scene** (press twice).
 
-The list shows how many lines each scene has and which one plays before Practice.
+The list shows how many lines each scene has and which one plays before the Dojo.
 
-## Callout voices
+## Actions (callout voices)
 
-From Scene Studio, choose **Callout voices**. Each pop-up can have one recorded
+Open **STUDIO > ACTIONS**. Each pop-up can have one recorded
 line, **under 4 seconds**:
 
 | Pop-up | When it appears |

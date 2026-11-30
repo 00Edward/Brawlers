@@ -6,74 +6,171 @@ import time
 import pygame
 
 from . import config as C, net, settings, sim, text
+from . import room as rooms
 from .fight import ClientFight, HostFight
+from .levels import LEVELS
 from .menus import (CREAM, DIM, GOLD, Item, ItemList, MainMenu, MenuPage, Notice, Scene,
                     StageSelect, backdrop)
 
 
-class HostLobby(Scene):
-    def __init__(self, app, level, server=None):
+class RoomLobby(Scene):
+    """The host's waiting room: choose the stage and numbers while people join,
+    then start."""
+
+    def __init__(self, app, mode, server=None):
         super().__init__(app)
-        self.level = level
-        self.connection = None
-        self.server = server
-        self.error = ""
-        self.handed_over = False
         if server is None:
-            try:
-                self.server = net.HostServer()
-            except OSError:
-                logging.warning("Could not host", exc_info=True)
-                self.error = f"Port {C.GAME_PORT} is busy. Is a game already hosting?"
+            server, self.error = rooms.open_server()
+        else:
+            self.error = ""
+        o = app.options
+        self.room = rooms.Room(server, mode, fighters=2, size=4 if mode == "spar" else 2,
+                               dummies=0, rounds_to_win=o["rounds_to_win"],
+                               round_seconds=o["round_seconds"])
+        self.handed_over = False
+        self.frame = 0
         self.addresses = net.local_addresses()
+        room = self.room
+        items = [
+            Item(lambda: f"Stage:  < {LEVELS[room.level]['name']} >", adjust=self.change_stage),
+            Item(lambda: f"Fighters per match:  < {room.fighters} >", adjust=self.change_fighters),
+            Item(lambda: f"Room size:  < {room.size} >", adjust=self.change_size),
+        ]
+        if mode == "spar":
+            items.append(Item(lambda: f"Dummies:  < {room.dummies} >", adjust=self.change_dummies))
+        items += [Item("START", self.start), Item("CLOSE ROOM", self.leave)]
+        self.items = ItemList(app, items, top=96, spacing=28, size=24, width=290, center=166)
+
+    def change_stage(self, step):
+        self.room.level = (self.room.level + step) % len(LEVELS)
+
+    def change_fighters(self, step):
+        room = self.room
+        room.fighters = max(2, min(C.MAX_FIGHTERS, room.fighters + step))
+        room.dummies = min(room.dummies, C.MAX_FIGHTERS - 1)
+        room.set_size(max(room.size, room.fighters))
+
+    def change_size(self, step):
+        room = self.room
+        room.set_size(max(room.fighters, max(room.people, room.size + step)))
+
+    def change_dummies(self, step):
+        self.room.dummies = max(0, min(C.MAX_FIGHTERS - 1, self.room.dummies + step))
+
+    def start(self):
+        if self.error:
+            return
+        if not self.room.can_start():
+            need = "another player" if self.room.mode == "match" else "another player or a dummy"
+            self.app.toast(f"Waiting for {need}")
+            return
+        self.handed_over = True
+        self.app.go(HostFight(self.app, self.room))
+
+    def leave(self):
+        self.app.go(HostMenu(self.app))
 
     def handle(self, event):
-        if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE \
-                or event.type == pygame.MOUSEBUTTONDOWN and event.button == 3:
-            self.app.go(MainMenu(self.app))
+        if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+            self.leave()
+        else:
+            self.items.handle(event)
 
     def update(self):
-        if not self.server:
+        self.frame += 1
+        if self.error:
             return
-        self.server.answer_discovery()
-        if not self.connection:
-            self.connection = self.server.accept()
-            return
-        for message in self.connection.poll():
-            if message.get("t") != "hello":
-                continue
-            if message.get("v") != C.PROTOCOL_VERSION:
-                self.connection.send({"t": "reject", "reason": "Different game version"})
-                self.connection.close()
-                break
-            self.handed_over = True
-            self.app.go(HostFight(self.app, self.level, self.connection, self.server))
-            return
-        if self.connection.closed:
-            self.connection = None
+        for _ in self.room.poll():
+            self.app.toast("A player left the room")
+        if self.frame % 15 == 0:
+            details, roster = self.room.details(), self.room.roster()
+            self.room.broadcast(lambda member: {"t": "lobby", "details": details,
+                                                "roster": roster})
 
     def close(self):
         if not self.handed_over:
-            if self.connection:
-                self.connection.close()
-            if self.server:
-                self.server.close()
+            self.room.close()
 
     def draw(self, surface):
         backdrop(surface)
-        text.draw(surface, "HOSTING", (C.WIDTH // 2, 50), 56, GOLD)
+        text.draw(surface, f"HOSTING A {self.room.mode.upper()}", (C.WIDTH // 2, 36), 46, GOLD)
         if self.error:
             text.draw(surface, self.error, (C.WIDTH // 2, 170), 24, CREAM)
-        else:
-            dots = "." * (int(time.monotonic() * 2) % 4)
-            text.draw(surface, "Waiting for an opponent" + dots, (C.WIDTH // 2, 110), 28, CREAM)
-            text.draw(surface, "On the other PC choose JOIN LAN GAME.", (C.WIDTH // 2, 158), 22, CREAM)
-            text.draw(surface, "If this game is not listed there, type:", (C.WIDTH // 2, 180), 22, CREAM)
-            for i, ip in enumerate(self.addresses[:3]):
-                text.draw(surface, ip, (C.WIDTH // 2, 214 + i * 30), 40, GOLD)
-            text.draw(surface, "If Windows asks, allow access on private networks.",
-                      (C.WIDTH // 2, 316), 20, DIM)
-        text.draw(surface, "Esc to go back", (C.WIDTH // 2, C.HEIGHT - 14), 20, DIM)
+            text.draw(surface, "Esc to go back", (C.WIDTH // 2, C.HEIGHT - 14), 20, DIM)
+            return
+        self.items.draw(surface)
+        panel = pygame.Rect(330, 74, 290, 200)
+        pygame.draw.rect(surface, (30, 16, 32), panel, border_radius=8)
+        text.draw(surface, f"IN THE ROOM  {self.room.people}/{self.room.size}",
+                  (panel.centerx, panel.top + 16), 22, GOLD)
+        for row, (name, role) in enumerate(self.room.roster()[:7]):
+            y = panel.top + 42 + row * 22
+            text.draw(surface, name, (panel.left + 14, y), 20, CREAM, anchor="midleft")
+            text.draw(surface, role, (panel.right - 14, y), 18, DIM, anchor="midright")
+        text.draw(surface, "Others join with LAN > JOIN, or by typing:", (C.WIDTH // 2, 292), 20, CREAM)
+        text.draw(surface, "   ".join(self.addresses[:3]), (C.WIDTH // 2, 316), 28, GOLD)
+        hint = "Spar: no rounds, knockouts are counted." if self.room.mode == "spar" else \
+            "Match: rounds and a winner. The winner stays on for the next match."
+        text.draw(surface, hint, (C.WIDTH // 2, C.HEIGHT - 12), 18, DIM)
+
+
+class ClientRoom(Scene):
+    """A guest waiting in someone's room until the host starts."""
+
+    def __init__(self, app, connection, name):
+        super().__init__(app)
+        self.connection = connection
+        self.name = name
+        self.details = {}
+        self.roster = []
+        self.handed_over = False
+
+    def handle(self, event):
+        if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+            self.app.go(LanMenu(self.app))
+
+    def update(self):
+        for message in self.connection.poll():
+            kind = message.get("t")
+            if kind == "lobby":
+                details, roster = message.get("details"), message.get("roster")
+                if isinstance(details, dict):
+                    self.details = details
+                if isinstance(roster, list):
+                    self.roster = [(str(r[0])[:16], str(r[1])[:24]) for r in roster[:8]
+                                   if isinstance(r, list) and len(r) == 2]
+            elif kind == "state":
+                try:
+                    scene = ClientFight(self.app, self.connection, message)
+                except (ValueError, KeyError, TypeError, OverflowError):
+                    continue
+                self.handed_over = True
+                self.app.go(scene)
+                return
+            elif kind == "bye":
+                self.connection.close()
+        if self.connection.closed:
+            self.app.go(Notice(self.app, "ROOM CLOSED", "The host closed the room."))
+
+    def close(self):
+        if not self.handed_over:
+            self.connection.send({"t": "bye"})
+            self.connection.close()
+
+    def draw(self, surface):
+        backdrop(surface)
+        mode = str(self.details.get("mode", "ROOM"))
+        text.draw(surface, f"IN A {mode}", (C.WIDTH // 2, 40), 46, GOLD)
+        text.draw(surface, f"You are {self.name}. Stage: {self.details.get('stage', '-')}",
+                  (C.WIDTH // 2, 84), 22, CREAM)
+        for row, (name, role) in enumerate(self.roster[:8]):
+            y = 118 + row * 24
+            text.draw(surface, name, (200, y), 22, GOLD if name == self.name else CREAM,
+                      anchor="midleft")
+            text.draw(surface, role, (440, y), 20, DIM, anchor="midright")
+        dots = "." * (int(time.monotonic() * 2) % 4)
+        text.draw(surface, "Waiting for the host to start" + dots, (C.WIDTH // 2, 320), 24, CREAM)
+        text.draw(surface, "Esc to leave", (C.WIDTH // 2, C.HEIGHT - 12), 18, DIM)
 
 
 class JoinScreen(Scene):
@@ -95,13 +192,28 @@ class JoinScreen(Scene):
         self.build_items()
 
     def build_items(self):
-        items = [Item(f"Join game at {ip}", lambda ip=ip, port=port: self.connect(ip, port))
-                 for ip, port in self.hosts[:4]]
+        items = [Item(self.describe(ip, details), lambda ip=ip, port=port: self.connect(ip, port))
+                 for ip, port, details in self.hosts[:4]]
         items.append(Item(lambda: f"IP: {self.address}_", self.connect_typed))
-        items.append(Item("Back", lambda: self.app.go(MainMenu(self.app))))
+        items.append(Item("Back", lambda: self.app.go(LanMenu(self.app))))
         index = self.items.index if self.items else 0
-        self.items = ItemList(self.app, items, top=126)
+        self.items = ItemList(self.app, items, top=126, size=22, width=600)
         self.items.index = min(index, len(items) - 1)
+
+    @staticmethod
+    def describe(ip, details):
+        """e.g. 192.168.1.20   SPAR   3/6   ISLAND   IN GAME"""
+        parts = [ip]
+        if details.get("mode"):
+            parts.append(details["mode"])
+        if "people" in details and "room" in details:
+            full = "  FULL" if details["people"] >= details["room"] else ""
+            parts.append(f"{details['people']}/{details['room']} players{full}")
+        if details.get("stage"):
+            parts.append(details["stage"])
+        if details.get("playing"):
+            parts.append("IN GAME")
+        return "   ".join(parts)
 
     @property
     def busy(self):
@@ -133,7 +245,7 @@ class JoinScreen(Scene):
                 self.cancel()
                 self.status = ""
             else:
-                self.app.go(MainMenu(self.app))
+                self.app.go(LanMenu(self.app))
             return
         if self.busy:
             return
@@ -180,19 +292,15 @@ class JoinScreen(Scene):
             if message.get("t") == "reject":
                 self.app.go(Notice(self.app, "COULD NOT JOIN", str(message.get("reason", ""))))
                 return
-            if message.get("t") == "state":
-                match = sim.Match()
-                try:
-                    match.apply_snapshot(message["s"])
-                except (ValueError, KeyError, TypeError, OverflowError):
-                    continue
+            if message.get("t") == "welcome":
                 self.handed_over = True
                 self.app.audio.sfx("round")
-                self.app.go(ClientFight(self.app, match, self.connection))
+                self.app.go(ClientRoom(self.app, self.connection,
+                                       str(message.get("name", "PLAYER"))[:16]))
                 return
         if self.connection.closed or time.monotonic() > self.deadline:
             self.cancel()
-            self.status = "The host did not answer. They may already have an opponent."
+            self.status = "The host did not answer."
 
     def close(self):
         if not self.handed_over:
@@ -202,7 +310,7 @@ class JoinScreen(Scene):
 
     def draw(self, surface):
         backdrop(surface)
-        text.draw(surface, "JOIN LAN GAME", (C.WIDTH // 2, 46), 52, GOLD)
+        text.draw(surface, "LAN  >  JOIN", (C.WIDTH // 2, 46), 52, GOLD)
         found = "Games found:" if self.hosts else "Searching your network..."
         text.draw(surface, found, (C.WIDTH // 2, 90), 22, DIM)
         self.items.draw(surface)
@@ -227,9 +335,7 @@ class HostMenu(MenuPage):
 
     def __init__(self, app):
         super().__init__(app, "HOST", [
-            Item("SPAR", lambda: app.go(StageSelect(
-                app, lambda level: app.go(HostLobby(app, level))))),
-            Item("MATCH", lambda: app.go(StageSelect(
-                app, lambda level: app.go(HostLobby(app, level))))),
+            Item("SPAR", lambda: app.go(RoomLobby(app, "spar"))),
+            Item("MATCH", lambda: app.go(RoomLobby(app, "match"))),
         ], lambda: app.go(LanMenu(app)),
             hint="Spar: no rounds, knockouts are counted.  Match: rounds and a winner.")

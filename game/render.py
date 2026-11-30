@@ -185,7 +185,7 @@ class MatchView:
         self.lightning_color = LIGHTNING_COLOR
         self.popup = None                # [words, age, colour]
         self.popup_sparks = []
-        self.trail = [float(C.MAX_HEALTH)] * 2
+        self.trail = [float(C.MAX_HEALTH)] * C.MAX_FIGHTERS
         self.frame = 0
 
     def add_events(self, events):
@@ -205,7 +205,7 @@ class MatchView:
             elif name in CALLOUT_TEXT:  # follows its own "smash"
                 self.gravity_burst(CALLOUT_TEXT[name], x, y)
             elif name == "round":
-                self.trail = [float(C.MAX_HEALTH)] * 2
+                self.trail = [float(C.MAX_HEALTH)] * C.MAX_FIGHTERS
 
     def burst(self, x, y):
         """The big effect for heavy hits: debris, a shockwave and a hard shake."""
@@ -398,40 +398,69 @@ class MatchView:
         pygame.draw.ellipse(shade, (20, 10, 30, 90), shade.get_rect())
         surface.blit(shade, (round(fighter.x) - size // 2, floor - 2))
 
+    def _slots(self, count):
+        """(left, width, mirrored) of each fighter's health bar. Two fighters
+        get the classic left/right bars; more share the top of the screen."""
+        if count <= 2:
+            return [(14, 250, False), (C.WIDTH - 264, 250, True)][:count]
+        gap = 10
+        width = (C.WIDTH - 28 - gap * (count - 1)) // count
+        return [(14 + i * (width + gap), width, False) for i in range(count)]
+
     def _hud(self, surface, match, labels):
-        bar_w, bar_h, top = 250, 16, 12
+        bar_h, top = 16, 12
+        slots = self._slots(len(match.fighters))
+        size = 20 if len(match.fighters) <= 2 else 16  # four names share the top
         for i, fighter in enumerate(match.fighters):
-            left = 14 if i == 0 else C.WIDTH - 14 - bar_w
+            left, bar_w, mirrored = slots[i]
             surface.fill((30, 16, 32), (left - 3, top - 3, bar_w + 6, bar_h + 6))
             surface.fill((240, 226, 196), (left - 1, top - 1, bar_w + 2, bar_h + 2))
             surface.fill((70, 40, 52), (left, top, bar_w, bar_h))
             health_color = (86, 204, 96) if fighter.health > 50 else (
                 (240, 190, 50) if fighter.health > 25 else (228, 66, 62))
-            for value, color in ((self.trail[i], (232, 120, 96)), (fighter.health, health_color)):
+            for value, color in ((self.trail[i] if i < len(self.trail) else fighter.health,
+                                  (232, 120, 96)), (fighter.health, health_color)):
                 width = round(bar_w * value / C.MAX_HEALTH)
                 # Remaining health stays against the outer edge of the screen.
-                x = left if i == 0 else left + bar_w - width
+                x = left + bar_w - width if mirrored else left
                 surface.fill(color, (x, top, width, bar_h))
-            anchor, x = ("topleft", left) if i == 0 else ("topright", left + bar_w)
-            text.draw(surface, labels[i], (x, top + bar_h + 6), 20, anchor=anchor)
+            # A swatch of the fighter's colour, so four fighters are easy to tell apart.
+            swatch = (left + bar_w - 8, top + bar_h + 6) if mirrored else (left, top + bar_h + 6)
+            surface.fill((30, 16, 32), (*swatch, 8, 12))
+            surface.fill(sprites.COLORS[i], (swatch[0] + 1, swatch[1] + 1, 6, 10))
+            label = labels[i] if i < len(labels) else C.NAMES[i]
+            if mirrored:
+                text.draw(surface, label, (left + bar_w - 12, top + bar_h + 6), size, anchor="topright")
+            else:
+                text.draw(surface, label, (left + 12, top + bar_h + 6), size, anchor="topleft")
+            if match.free:  # knockouts scored, on the inner side
+                score = f"KO {fighter.kos}"
+                if mirrored:
+                    text.draw(surface, score, (left, top + bar_h + 6), size, (255, 214, 64),
+                              anchor="topleft")
+                else:
+                    text.draw(surface, score, (left + bar_w, top + bar_h + 6), size,
+                              (255, 214, 64), anchor="topright")
             for n in range(match.rounds_to_win):
-                px = left + bar_w - 8 - n * 14 if i == 0 else left + 8 + n * 14
+                px = left + 8 + n * 14 if mirrored else left + bar_w - 8 - n * 14
                 pygame.draw.circle(surface, (30, 16, 32), (px, top + bar_h + 12), 6)
                 pygame.draw.circle(surface, (255, 214, 64) if n < fighter.wins else (150, 130, 140),
                                    (px, top + bar_h + 12), 4)
-        for i, fighter in enumerate(match.fighters):
-            if not (match.practice and i == 1):  # the dummy never dashes
-                edge = 14 if i == 0 else C.WIDTH - 14
-                self._dash_meter(surface, i, fighter, edge)
-                self._air_meter(surface, i, fighter, edge)
+            if i not in match.dummies:  # dummies never dash or leap
+                meter = min(112, bar_w)
+                meter_left = left + bar_w - meter if mirrored else left
+                self._dash_meter(surface, fighter, meter_left, meter)
+                self._air_meter(surface, fighter, meter_left, meter)
         seconds = -(-match.time_left // C.FPS)
         clock = str(seconds) if match.round_seconds else "--"
-        text.draw(surface, clock, (C.WIDTH // 2, 22), 38)
+        if len(match.fighters) <= 2:
+            text.draw(surface, clock, (C.WIDTH // 2, 22), 38)
+        else:
+            text.draw(surface, clock, (C.WIDTH // 2, 100), 30)
 
-    def _dash_meter(self, surface, player, fighter, edge):
+    def _dash_meter(self, surface, fighter, left, width):
         """Dashes left, or the seconds until they come back."""
-        top, width = 49, 112
-        left = edge if player == 0 else edge - width
+        top = 49
         surface.fill((30, 16, 32), (left - 2, top - 2, width + 4, 17))
         if fighter.dash_cooldown:
             ready = 1 - fighter.dash_cooldown / C.DASH_COOLDOWN
@@ -441,14 +470,14 @@ class MatchView:
             text.draw(surface, f"DASH IN {seconds}s", (left + width // 2, top + 7), 18)
         else:
             text.draw(surface, "DASH", (left + 6, top + 7), 18, anchor="midleft")
+            block = (width - 54) // C.DASH_CHARGES
             for n in range(C.DASH_CHARGES):
                 color = (96, 214, 255) if n < fighter.dashes else (90, 70, 90)
-                surface.fill(color, (left + 48 + n * 31, top + 2, 27, 9))
+                surface.fill(color, (left + 48 + n * (block + 2), top + 2, block, 9))
 
-    def _air_meter(self, surface, player, fighter, edge):
+    def _air_meter(self, surface, fighter, left, width):
         """Whether the running jump punch / flying kick is ready."""
-        top, width = 68, 112
-        left = edge if player == 0 else edge - width
+        top = 68
         surface.fill((30, 16, 32), (left - 2, top - 2, width + 4, 17))
         ready = 1 - fighter.air_cooldown / C.AIR_COOLDOWN
         color = (190, 120, 40) if not fighter.air_cooldown else (96, 70, 100)
@@ -456,6 +485,9 @@ class MatchView:
         surface.fill(color, (left, top, round(width * ready), 13))
         label = "AIR HIT READY" if not fighter.air_cooldown else \
             f"AIR HIT IN {-(-fighter.air_cooldown // C.FPS)}s"
+        if width < 100:
+            label = "AIR READY" if not fighter.air_cooldown else \
+                f"AIR {-(-fighter.air_cooldown // C.FPS)}s"
         text.draw(surface, label, (left + width // 2, top + 7), 18)
 
     def _banner(self, surface, match):

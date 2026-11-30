@@ -10,7 +10,7 @@ Default keys are shown; all of them can be changed in **Settings > Controls**.
 ![The fight screen](images/roundhouse.png)
 
 - **Health bars** (top left and top right). Everyone starts with 100.
-- **Round timer** (top middle). `--` means no time limit, as in Practice.
+- **Round timer** (top middle). `--` means no time limit, as in the Dojo and Spar.
 - **Round pips** under each health bar: one fills for each round won.
 - **DASH meter:** two blue blocks, one per dash. When both are used it counts
   down the 20 seconds until they return.
@@ -83,7 +83,7 @@ close and later for someone farther away.
 
 A gravity hit turns the lightning violet, flashes the victim violet and pops up
 **GRAVITY PUNCH!** or **GRAVITY KICK!**. You can record a voice line for each
-pop-up in [Scene Studio](SCENE_STUDIO.md#callout-voices).
+pop-up in [Studio > Actions](SCENE_STUDIO.md#actions-callout-voices).
 
 ![GRAVITY KICK!](images/gravity_kick.png)
 
@@ -120,7 +120,7 @@ the sea: a **RING OUT**.
 - You lose **25 health** and drop back onto the island at your starting spot.
 - For 1.5 seconds after coming back you blink and **cannot be hurt**.
 - If the fall takes your last health, it is a knockout and you lose the round.
-- In Practice you fall for free; the dummy loses health like normal.
+- In the Dojo you fall for free; the dummy loses health like normal.
 - Below the floor the island's sides are solid rock, so once you drop below the
   edge you cannot climb back. A dash or leap while still above the floor can
   save you. The small platforms over the water are a risky place to stand.
@@ -135,8 +135,23 @@ the sea: a **RING OUT**.
   must choose Rematch.
 - In LAN games the host's round settings apply.
 
-## Practice
+## Dojo
 
-Practice puts you against a dummy that stands still. It respawns at full health
-about 1.5 seconds after every knockout. There is no timer and no rounds; press
-**Esc** and choose **Leave match** to go back.
+The Dojo puts you against a dummy that stands still. It respawns at full health
+about 1.5 seconds after every knockout, and your knockouts are counted next to
+your name. There is no timer and no rounds; press **Esc** and choose **Leave
+match** to go back.
+
+## Fights with three or four
+
+LAN rooms can have up to four fighters at once: **Black**, **White**, **Gold**
+and **Blue**, each with a coloured mark by their name. Everyone can hit
+everyone, and fighters turn to face whoever is nearest.
+
+- **Match:** a round ends when only one fighter is left standing (or the clock
+  runs out: then the most health wins).
+- **Spar:** no rounds. Knocked-out fighters come back after 1.5 seconds and
+  cannot be hurt for a moment; each knockout scores **KO +1** for whoever landed
+  the last hit (falls into the sea count too).
+
+See [LAN play](LAN.md) for hosting and joining rooms.

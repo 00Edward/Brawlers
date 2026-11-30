@@ -3,7 +3,8 @@ white), posed from a stick skeleton. To use real art later, replace frame()."""
 
 import pygame
 
-COLORS = ((0, 0, 0), (255, 255, 255))
+# Fighters 1-4. Black and white first; gold and blue join in bigger fights.
+COLORS = ((0, 0, 0), (255, 255, 255), (236, 178, 36), (36, 84, 214))
 FLASH_COLOR = (232, 36, 40)  # heavy hits
 GRAVITY_COLOR = (176, 52, 255)  # gravity hits
 CANVAS = (180, 140)
@@ -204,7 +205,7 @@ def frame_index(state, timer, attack=None):
 
 class SpriteSet:
     def __init__(self):
-        self.frames = []  # BLACK, WHITE, then the red and violet flashes
+        self.frames = []  # the four fighters, then the red and violet flashes
         for color in (*COLORS, FLASH_COLOR, GRAVITY_COLOR):
             right = {name: [draw_pose(j, color) for j in poses]
                      for name, poses in POSES.items()}
@@ -216,7 +217,7 @@ class SpriteSet:
         """flash: None, "heavy" or "gravity" to draw in a flash colour."""
         if state == "blockstun":
             state = "block"
-        color = {"heavy": 2, "gravity": 3}.get(flash, player)
+        color = {"heavy": len(COLORS), "gravity": len(COLORS) + 1}.get(flash, player)
         frames = self.frames[color][facing][state]
         image = frames[index % len(frames)]
         left = ORIGIN[0] if facing == 1 else CANVAS[0] - ORIGIN[0]

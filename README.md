@@ -2,10 +2,10 @@
 
 A pixel-art platform fighting game for Windows. A black fighter and a white
 fighter brawl across stationary platforms with punches, kicks, combos, sweeps,
-dashes and leaping air attacks. Play against a practice dummy on your own, or
-against a friend over your home network (LAN).
+dashes and leaping air attacks. Train against a dummy in the Dojo, or fight
+friends over your home network (LAN): up to four at once, with spectators.
 
-![A roundhouse kick landing in Practice](docs/images/roundhouse.png)
+![A roundhouse kick landing in the Dojo](docs/images/roundhouse.png)
 
 ## Contents
 
@@ -86,7 +86,7 @@ If you later move the game folder, run that command again to fix the shortcut.
 
 ### First things to try
 
-1. Choose **PRACTICE**, pick a stage, and fight the dummy, which stands still and
+1. Choose **DOJO**, pick a stage, and fight the dummy, which stands still and
    comes back after every knockout.
 2. Try the combo **G, G, V** (punch, punch, kick). The last hit becomes a
    roundhouse.
@@ -116,7 +116,8 @@ All keys can be changed in **Settings > Controls**.
 |---|---|
 | In-game menu (Resume, Settings, Leave match) | Esc |
 | Full screen on/off | F11 |
-| Next music track | F5 |
+| Mute / unmute music | F6 (or the speaker icon on the title and loading pages) |
+| Previous / next music track | F7 / F8 (F5 also skips) |
 | Quit immediately | Ctrl + Shift + Q |
 
 Menus work with the arrow keys or W/S plus Enter, or with the mouse.
@@ -129,23 +130,26 @@ The full move list, with damage numbers, is in
 | Mode | What it is |
 |---|---|
 | **Stages** | **Rooftops** and **Courtyard** are walled in. On **Island** you can be knocked into the sea for a RING OUT. |
-| **Practice** | You against a dummy that stands still and respawns after a knockout. No timer, no rounds. A short voiced dialogue scene plays first (you can skip it). |
-| **Host LAN Game** | Host a match for a friend on the same home network. You play Black. |
-| **Join LAN Game** | Join a friend's match. You play White. |
-| **Scene Studio** | Record or import voice lines for the dialogue scenes and the in-fight callouts, and edit them. |
-| **Settings** | Full screen, music and gameplay volume, music tracks, round rules and key bindings. Also available mid-fight from the Esc menu. |
+| **Dojo** | You against a dummy that stands still and respawns after a knockout. No timer, no rounds. A short voiced dialogue scene plays first (you can skip it). |
+| **LAN > Join** | Join a room on your home network. The list shows each room's mode, players and stage. |
+| **LAN > Host > Spar** | Host a free fight: no rounds, knockouts counted, optional dummies. 2 to 4 fighters, the rest spectate. |
+| **LAN > Host > Match** | Host a match with rounds and a winner; the winner stays on for the next one. |
+| **Studio > Scenes / Actions** | Record or import voice lines for the dialogue scenes (Scenes) and the move pop-ups (Actions), and edit them. |
+| **Settings** | In categories: Display, Audio, Match Rules and Controls. Also available mid-fight from the Esc menu. |
 
 A two-players-on-one-keyboard mode exists but is switched off for now; see
 [docs/CUSTOMIZING.md](docs/CUSTOMIZING.md#local-two-player).
 
 ### Playing a friend over LAN (short version)
 
-1. Both PCs install the game as above, from the same version of this repository.
-2. One player picks **Host LAN Game** and a stage. The screen shows that PC's IP
+1. Every PC installs the game as above, from the same version of this repository.
+2. One player picks **LAN > HOST**, then **SPAR** or **MATCH**, sets the stage,
+   fighters per match and room size, and waits. The screen shows that PC's IP
    address.
-3. The other picks **Join LAN Game** and chooses the game from the list, or
+3. Everyone else picks **LAN > JOIN** and chooses the room from the list, or
    types the host's IP address and presses Enter.
-4. If Windows Firewall asks, click **Allow** for **private networks** on both PCs.
+4. The host chooses **START**. Extra people watch as spectators and take turns.
+5. If Windows Firewall asks, click **Allow** for **private networks** on every PC.
 
 Step-by-step help and fixes for connection problems are in
 [docs/LAN.md](docs/LAN.md).
@@ -157,8 +161,8 @@ Step-by-step help and fixes for connection problems are in
 | Page | Covers |
 |---|---|
 | [How to play](docs/HOW_TO_PLAY.md) | Every move, damage numbers, combos, the screen meters, rounds and winning |
-| [LAN play](docs/LAN.md) | Setting up a match between two PCs, firewall, troubleshooting |
-| [Scene Studio](docs/SCENE_STUDIO.md) | Dialogue scenes, callout voice lines, recording, the clip editor, where files are kept |
+| [LAN play](docs/LAN.md) | Hosting and joining rooms, Spar and Match, spectators and turns, firewall, troubleshooting |
+| [Studio](docs/SCENE_STUDIO.md) | Dialogue scenes, callout voice lines, recording, the clip editor, where files are kept |
 | [Customizing](docs/CUSTOMIZING.md) | Your own music, backdrop photos, settings, key bindings |
 | [Development](docs/DEVELOPMENT.md) | How the code is organised, running the tests, changing the rules |
 

@@ -577,7 +577,9 @@ class Island(unittest.TestCase):
         self.assertEqual(f.health, C.MAX_HEALTH)
         dummy = match.fighters[1]
         dummy.health = 5
-        dummy, events = self.walk_off(match, player=1)
+        dummy.x = match.ground[1] + 20.0  # dummies take no input: put it over the sea
+        events = run(match, 80)
+        self.assertIn("splash", events)
         self.assertEqual(dummy.state, "ko")
         run(match, C.RESPAWN_FRAMES + 2)
         self.assertEqual((dummy.state, dummy.health), ("idle", C.MAX_HEALTH))
@@ -894,84 +896,261 @@ class Screens(unittest.TestCase):
             self.assertEqual(scene.match.snapshot()["fighters"], frozen)
             self.assertEqual(app.options["keys"][0]["punch"], "o")
 
-    def test_lan_game_from_lobby_to_victory_and_rematch(self):
-        host_app, client_app = self.make_app(), self.make_app()
-        server = net.HostServer(port=0, discovery_port=0)
-        host_app.go(lobby.HostLobby(host_app, 1, server))
-        join = lobby.JoinScreen(client_app)
-        client_app.go(join)
-        join.connect("127.0.0.1", server.port)
+    def lan(self, mode="match", clients=2, size=3, discovery=0):
+        """A host room on this PC and some guests joined over loopback."""
+        host_app = self.make_app()
+        guests = [self.make_app() for _ in range(clients)]
+        server = net.HostServer(port=0, discovery_port=discovery)
+        lobby_scene = lobby.RoomLobby(host_app, mode, server)
+        host_app.go(lobby_scene)
+        lobby_scene.room.set_size(size)
 
         def frames(n=1):
             for _ in range(n):
                 host_app.scene.update()
-                client_app.scene.update()
+                for guest in guests:
+                    guest.scene.update()
                 time.sleep(0.001)
 
-        def both_fighting():
-            frames()
-            return isinstance(host_app.scene, fight.HostFight) and \
-                isinstance(client_app.scene, fight.ClientFight)
+        for guest in guests:
+            join = lobby.JoinScreen(guest)
+            guest.go(join)
+            join.connect("127.0.0.1", server.port)
+            _wait(lambda: frames() or not isinstance(guest.scene, lobby.JoinScreen)
+                  or (join.status and not join.busy))
+        return host_app, guests, lobby_scene, frames
 
-        _wait(both_fighting)
-        host, client = host_app.scene, client_app.scene
+    def test_lan_room_with_a_fighter_and_a_spectator(self):
+        host_app, (a_app, b_app), lobby_scene, frames = self.lan()
+        self.assertIsInstance(a_app.scene, lobby.ClientRoom)
+        self.assertIsInstance(b_app.scene, lobby.ClientRoom)
+        _wait(lambda: frames() or len(b_app.scene.roster) == 3)
+        self.assertEqual([r[1] for r in b_app.scene.roster],
+                         ["will fight", "will fight", "watching"])
+        lobby_scene.start()
+        _wait(lambda: frames() or isinstance(a_app.scene, fight.ClientFight)
+              and isinstance(b_app.scene, fight.ClientFight))
+        host, a, b = host_app.scene, a_app.scene, b_app.scene
         frames(C.INTRO_FRAMES + 5)
-        self.assertEqual(client.match.level, 1)
-        # Both PCs show the host's random backdrop.
+        self.assertEqual((a.you, b.you), (1, None))  # B watches
+        self.assertEqual(b.labels(), ["HOST", "PLAYER 2"])
         self.assertIsNotNone(host.match.backdrop)
-        self.assertEqual(client.match.backdrop, host.match.backdrop)
-        first_backdrop = host.match.backdrop
+        self.assertEqual(b.match.backdrop, host.match.backdrop)
 
-        # The red flash and air cooldown reach the client.
+        # The red flash and air cooldown reach everyone.
         host.match.fighters[1].flash = 20
         host.match.fighters[0].air_cooldown = 200
         frames(3)
         time.sleep(0.02)
         frames(1)
-        self.assertGreater(client.match.fighters[1].flash, 0)
-        self.assertGreater(client.match.fighters[0].air_cooldown, 150)
+        for guest in (a, b):
+            self.assertGreater(guest.match.fighters[1].flash, 0)
+            self.assertGreater(guest.match.fighters[0].air_cooldown, 150)
 
-        # A dash and its count travel over the network.
+        # A dash from the fighting guest travels over the network.
         for mask in (sim.LEFT, 0, sim.LEFT):
-            client.local_input = lambda player, mask=mask: mask
+            a.local_input = lambda player, mask=mask: mask
             for _ in range(3):
                 frames()
                 time.sleep(0.01)
-        client.local_input = lambda player: 0
+        a.local_input = lambda player: 0
         frames(5)
-        self.assertEqual((host.match.fighters[1].dashes, client.match.fighters[1].dashes), (1, 1))
+        self.assertEqual((host.match.fighters[1].dashes, b.match.fighters[1].dashes), (1, 1))
 
-        # Opening settings mid-fight keeps the connection and the match going.
-        for scene in (host, client):
+        # The spectator's keys do nothing.
+        frames(30)  # let the dash finish
+        b.local_input = lambda player: sim.PUNCH | sim.RIGHT
+        before = [f.x for f in host.match.fighters]
+        frames(10)
+        self.assertEqual([f.state for f in host.match.fighters], ["idle", "idle"])
+        self.assertEqual([f.x for f in host.match.fighters], before)
+
+        # Opening settings mid-fight keeps everything going.
+        for scene in (host, a):
             scene.paused = True
             scene.open_settings()
-            before = client.match.phase_timer
+            ticks = b.match.phase_timer
             frames(20)
-            self.assertNotEqual(client.match.phase_timer, before)
-            self.assertFalse(scene.connection.closed)
+            self.assertNotEqual(b.match.phase_timer, ticks)
             scene.draw(scene.app.canvas)
             scene.show_overlay(None)
             scene.paused = False
 
-        # The client's punch key reaches the host and hurts the host fighter.
-        a, b = face_off(host.match)
-        a.health = 6
-        client.local_input = lambda player: sim.PUNCH
-        _wait(lambda: frames() or client.match.phase == "match_over", 10)
-        self.assertEqual((host.match.winner, client.match.winner), (1, 1))
+        # The guest knocks the host out and wins.
+        host.match.rounds_to_win = 1
+        x, y = face_off(host.match)
+        x.health = 6
+        a.local_input = lambda player: sim.PUNCH
+        _wait(lambda: frames() or b.match.phase == "match_over", 10)
+        self.assertEqual((host.match.winner, b.match.winner), (1, 1))
+        for scene in (host, a, b):
+            scene.over_frames = 80
+            scene.draw(scene.app.canvas)
+
+        # Next match: the winner stays on, the spectator comes in, the host waits.
+        a.local_input = lambda player: 0
+        host.next_match()
+        _wait(lambda: frames() or (a.you == 0 and b.you == 1))
+        self.assertTrue(host.watching())
+        self.assertEqual(host.labels(), ["PLAYER 2", "PLAYER 3"])
         host.draw(host_app.canvas)
-        client.draw(client_app.canvas)
 
-        host.rematch()
-        client.rematch()
-        _wait(lambda: frames() or (client.match.phase == "intro" and not client.wants_rematch))
-        # A rematch is a new game, so it gets a different backdrop on both PCs.
-        self.assertNotEqual(host.match.backdrop, first_backdrop)
-        self.assertEqual(client.match.backdrop, host.match.backdrop)
-        self.assertEqual(host.match.fighters[0].health, C.MAX_HEALTH)
+        # Someone leaving mid-fight is replaced by a dummy; the room carries on.
+        b_app.go(menus.MainMenu(b_app))
+        _wait(lambda: frames() or host.room.people == 2)
+        frames(2)
+        self.assertIn(1, host.match.dummies)
 
-        client_app.go(menus.MainMenu(client_app))
-        _wait(lambda: frames() or isinstance(host_app.scene, menus.Notice))
+        # Closing the room tells the others.
+        host_app.go(menus.MainMenu(host_app))
+        _wait(lambda: frames() or isinstance(a_app.scene, menus.Notice))
+
+    def test_full_room_and_wrong_version_are_turned_away(self):
+        host_app, (a_app, b_app), lobby_scene, frames = self.lan(clients=2, size=2)
+        self.assertIsInstance(a_app.scene, lobby.ClientRoom)
+        self.assertIsInstance(b_app.scene, menus.Notice)
+        self.assertIn("full", b_app.scene.detail)
+        room = lobby_scene.room
+        lobby_scene.change_size(-1)  # cannot shrink below the people inside
+        self.assertEqual(room.size, 2)
+        stranger = net.Connector("127.0.0.1", room.server.port)
+        connection = _wait(lambda: stranger.connection)
+        connection.send({"t": "hello", "v": C.PROTOCOL_VERSION - 1})
+        replies = []
+        _wait(lambda: frames() or replies.extend(connection.poll()) or replies)
+        self.assertEqual(replies[0], {"t": "reject", "reason": "Different game version"})
+        connection.close()
+        host_app.go(menus.MainMenu(host_app))
+
+    def test_join_list_shows_mode_players_and_stage(self):
+        host_app, _, lobby_scene, frames = self.lan(mode="spar", clients=0, size=6,
+                                                     discovery=50797)
+        lobby_scene.change_stage(2)
+        finder = net.Finder(discovery_port=50797)
+        self.addCleanup(finder.close)
+        hosts = _wait(lambda: frames() or finder.poll())
+        ip, port, details = hosts[0]
+        self.assertEqual(port, lobby_scene.room.server.port)
+        self.assertEqual((details["mode"], details["people"], details["room"], details["stage"]),
+                         ("SPAR", 1, 6, "ISLAND"))
+        self.assertEqual(lobby.JoinScreen.describe(ip, details),
+                         f"{ip}   SPAR   1/6 players   ISLAND")
+        self.assertIn("FULL", lobby.JoinScreen.describe(ip, dict(details, people=6)))
+        host_app.go(menus.MainMenu(host_app))
+
+    def test_spar_alone_with_dummies(self):
+        app = self.make_app()
+        lobby_scene = lobby.RoomLobby(app, "spar", net.HostServer(port=0, discovery_port=0))
+        app.go(lobby_scene)
+        lobby_scene.start()
+        self.assertIs(app.scene, lobby_scene)  # nobody to fight yet
+        lobby_scene.change_dummies(1)
+        lobby_scene.change_dummies(1)
+        lobby_scene.start()
+        host = app.scene
+        self.assertIsInstance(host, fight.HostFight)
+        self.assertEqual((len(host.match.fighters), host.match.dummies), (3, {1, 2}))
+        self.assertEqual(host.labels(), ["HOST (YOU)", "DUMMY", "DUMMY"])
+        for _ in range(5):
+            app.frame()
+        host.rotate()
+        app.frame()
+        app.go(menus.MainMenu(app))
+
+
+class Rooms(unittest.TestCase):
+    """The room's rules for who fights next, without any network."""
+
+    def room(self, people, fighters=2):
+        room_ = __import__("game.room", fromlist=["Room"]).Room(None, "match", fighters=fighters,
+                                                               size=8)
+        for n in range(1, people):
+            member = __import__("game.room", fromlist=["Member"]).Member(n, f"P{n + 1}")
+            room_.members.append(member)
+            room_.queue.append(n)
+        return room_
+
+    def test_winner_stays_waiting_come_in_losers_queue(self):
+        room = self.room(5)
+        room.new_match()
+        self.assertEqual(room.lineup, [0, 1])
+        room.rotate(winner_index=1)
+        self.assertEqual(room.queue, [1, 2, 3, 4, 0])
+        room.new_match()
+        self.assertEqual(room.lineup, [1, 2])
+
+    def test_three_fighters_and_a_draw(self):
+        room = self.room(4, fighters=3)
+        match = room.new_match()
+        self.assertEqual((len(match.fighters), room.lineup), (3, [0, 1, 2]))
+        room.rotate(None)  # a draw: the waiting player comes in first
+        self.assertEqual(room.queue, [3, 0, 1, 2])
+
+    def test_never_more_than_four_fighters(self):
+        room = self.room(3, fighters=3)
+        room.mode, room.dummies = "spar", 3
+        match = room.new_match()
+        self.assertEqual((len(match.fighters), match.dummies), (4, {3}))
+
+
+class Crowds(unittest.TestCase):
+    """Fights with three and four fighters."""
+
+    def test_last_one_standing_wins_the_round(self):
+        match = fighting_match(0, fighters=3, rounds_to_win=1)
+        a, b, c = match.fighters
+        b.health = c.health = 0
+        b.state = c.state = "ko"
+        run(match, 1)
+        self.assertEqual((match.phase, match.round_winner), ("round_over", 0))
+        run(match, C.ROUND_OVER_FRAMES + 1)
+        self.assertEqual((match.phase, match.winner), ("match_over", 0))
+
+    def test_everyone_can_hit_everyone(self):
+        match = fighting_match(0, fighters=4)
+        a, b, c, d = match.fighters
+        a.x, b.x, c.x, d.x = 300.0, 344.0, 150.0, 500.0
+        run(match, 20, sim.PUNCH)
+        self.assertLess(b.health, C.MAX_HEALTH)
+        self.assertEqual((c.health, d.health), (C.MAX_HEALTH, C.MAX_HEALTH))
+        # Fighters face whoever is nearest.
+        self.assertEqual(c.facing, 1)
+        self.assertEqual(d.facing, -1)
+
+    def test_spar_counts_knockouts_and_brings_fighters_back(self):
+        match = sim.Match(0, fighters=3, mode="spar", dummies=(2,))
+        a, b, c = match.fighters
+        a.x, b.x = 300.0, 344.0
+        b.health = 1
+        run(match, 20, sim.PUNCH)
+        self.assertEqual((b.state, a.kos), ("ko", 1))
+        run(match, C.RESPAWN_FRAMES + 2)
+        self.assertEqual((b.state, b.health), ("idle", C.MAX_HEALTH))
+        self.assertGreater(b.safe, 0)
+        self.assertEqual((match.phase, match.round_seconds), ("fight", 0))
+
+    def test_dummies_ignore_input(self):
+        match = sim.Match(0, fighters=2, mode="spar", dummies=(1,))
+        start = match.fighters[1].x
+        run(match, 30, 0, sim.LEFT)
+        self.assertEqual(match.fighters[1].x, start)
+
+    def test_four_fighter_snapshot_and_drawing(self):
+        match = fighting_match(2, fighters=4)
+        match.fighters[3].kos = 2
+        copy = sim.Match()
+        copy.apply_snapshot(json.loads(json.dumps(match.snapshot())))
+        self.assertEqual((len(copy.fighters), copy.fighters[3].kos), (4, 2))
+        bad = match.snapshot()
+        bad["winner"] = 7
+        with self.assertRaises(ValueError):
+            copy.apply_snapshot(bad)
+        pygame.init()
+        view = render.MatchView(__import__("game.sprites", fromlist=["SpriteSet"]).SpriteSet())
+        canvas = pygame.Surface((C.WIDTH, C.HEIGHT))
+        view.draw(canvas, match, ["A", "B", "C", "D"])
+        spar = sim.Match(1, fighters=3, mode="spar", dummies=(2,))
+        view.draw(canvas, spar, ["A", "B", "DUMMY"])
 
 
 if __name__ == "__main__":

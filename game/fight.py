@@ -2,16 +2,14 @@
 
 import pygame
 
-from . import backdrops, config as C, controls, loading, render, scenes, sim, text
+from . import backdrops, config as C, controls, loading, render, room as rooms, scenes, sim, text
 from .menus import (CREAM, DIM, GOLD, Item, ItemList, MainMenu, Notice, Scene,
                     SettingsScreen, backdrop)
 
 VICTORY_INPUT_DELAY = 60  # so mashed buttons do not skip the victory screen
-TAP_BITS = sim.LEFT | sim.RIGHT | sim.UP | sim.DOWN | sim.PUNCH | sim.KICK
 
 
 class FightScene(Scene):
-    labels = C.NAMES
     mode = "VERSUS"         # shown on the loading picture
     picks_backdrop = True   # the LAN client gets the host's instead
 
@@ -40,6 +38,11 @@ class FightScene(Scene):
 
     def resume(self):
         self.paused = False
+
+    def labels(self):
+        """The name over each fighter's health bar."""
+        return [("DUMMY" if i in self.match.dummies else C.NAMES[i])
+                for i in range(len(self.match.fighters))]
 
     def show_overlay(self, scene):
         if self.overlay:
@@ -80,7 +83,7 @@ class FightScene(Scene):
         if self.reveal:
             return 1.0, 255 * self.reveal / loading.FADE_FRAMES
         match = self.match
-        if match.practice or match.round != 1 or match.phase != "intro" \
+        if match.free or match.round != 1 or match.phase != "intro" \
                 or match.phase_timer >= loading.CURTAIN_FRAMES:
             return None
         fade_from = loading.CURTAIN_FRAMES - loading.FADE_FRAMES
@@ -140,8 +143,8 @@ class FightScene(Scene):
             self.draw_victory(surface)
             return
         curtain = self.curtain()
-        banner = not self.match.practice
-        self.view.draw(surface, self.match, self.labels, banner=banner and not curtain)
+        banner = not self.match.free
+        self.view.draw(surface, self.match, self.labels(), banner=banner and not curtain)
         if curtain:
             loading.draw(surface, self.match.backdrop, self.match.level, self.mode,
                          *curtain)
@@ -159,20 +162,24 @@ class FightScene(Scene):
         return "PAUSED"
 
     def draw_victory(self, surface):
-        winner = self.match.winner if self.match.winner is not None else 0
-        loser = 1 - winner
+        match = self.match
+        count = len(match.fighters)
+        winner = match.winner if match.winner is not None else 0
+        labels = self.labels()
         backdrop(surface)
-        # A mid-tone stage so either colour of fighter shows up.
-        pygame.draw.rect(surface, (176, 112, 124), (120, 84, 400, 176), border_radius=10)
-        pygame.draw.rect(surface, GOLD, (120, 84, 400, 176), 3, border_radius=10)
-        text.draw(surface, f"{C.NAMES[winner]} WINS!", (C.WIDTH // 2, 46), 72, GOLD)
+        # A mid-tone stage so every colour of fighter shows up.
+        pygame.draw.rect(surface, (176, 112, 124), (90, 84, 460, 176), border_radius=10)
+        pygame.draw.rect(surface, GOLD, (90, 84, 460, 176), 3, border_radius=10)
+        text.draw(surface, f"{labels[winner]} WINS!", (C.WIDTH // 2, 46), 64, GOLD)
         stage = pygame.Surface((200, 130), pygame.SRCALPHA)
         self.app.sprites.draw(stage, winner, "victory", 1, self.over_frames // 20, 100, 127)
-        surface.blit(pygame.transform.scale(stage, (260, 169)), (140, 81))
-        self.app.sprites.draw(surface, loser, "ko", -1, 1, 440, 244)
-        wins = [f.wins for f in self.match.fighters]
-        text.draw(surface, f"{C.NAMES[0]}  {wins[0]} - {wins[1]}  {C.NAMES[1]}",
-                  (C.WIDTH // 2, 270), 26, CREAM)
+        surface.blit(pygame.transform.scale(stage, (260, 169)), (96, 81))
+        losers = [i for i in range(count) if i != winner]
+        for n, loser in enumerate(losers):
+            self.app.sprites.draw(surface, loser, "ko", -1, 1, 440 + (n - (len(losers) - 1) / 2) * 56,
+                                  244 - n % 2 * 18)
+        score = "    ".join(f"{labels[i]} {match.fighters[i].wins}" for i in range(count))
+        text.draw(surface, score, (C.WIDTH // 2, 270), 22 if count > 2 else 26, CREAM)
         if self.over_frames >= VICTORY_INPUT_DELAY:
             self.victory_menu.draw(surface)
         status = self.victory_status()
@@ -208,7 +215,6 @@ class LocalFight(FightScene):
 class PracticeFight(LocalFight):
     """Practise against a dummy that stands still and comes back when KO'd."""
 
-    labels = (C.NAMES[0], "DUMMY")
     mode = "DOJO"
 
     def __init__(self, app, level, backdrop=None):
@@ -227,16 +233,12 @@ class PracticeFight(LocalFight):
             text.draw(surface, "DOJO  -  Esc for menu", (C.WIDTH // 2, C.HEIGHT - 12), 20, CREAM)
 
 
+
+
 class NetworkFight(FightScene):
-    """Shared by both ends of a LAN game. Pausing only opens a menu; the
-    fight itself carries on."""
+    """Shared by both ends of a LAN room. The menu never pauses the fight."""
 
-    mode = "LAN MATCH"
-
-    def __init__(self, app, match, connection):
-        super().__init__(app, match)
-        self.connection = connection
-        self.ready = [False, False]  # who wants a rematch
+    mode = "LAN"
 
     def pause_title(self):
         return "MENU (fight continues)"
@@ -245,110 +247,169 @@ class NetworkFight(FightScene):
         super().draw(surface)
         if self.overlay and not self.over:
             text.draw(surface, "FIGHT CONTINUES!", (8, 8), 22, GOLD, anchor="topleft")
+        elif not self.paused and not self.overlay and self.watching() and not self.over:
+            text.draw(surface, self.watch_note(), (C.WIDTH // 2, C.HEIGHT - 12), 20, CREAM)
 
-    def close(self):
-        super().close()
-        self.connection.send({"t": "bye"})
-        self.connection.close()
+    def watching(self):
+        return False
 
-    def lost(self):
-        self.app.go(Notice(self.app, "DISCONNECTED", "The other player left or the network dropped."))
+    def watch_note(self):
+        return "SPECTATING"
 
 
 class HostFight(NetworkFight):
-    labels = (C.NAMES[0] + " (YOU)", C.NAMES[1])
+    """The host runs the fight for everyone in the room."""
 
-    def __init__(self, app, level, connection, server):
-        super().__init__(app, sim.Match(level, app.options["rounds_to_win"],
-                                        app.options["round_seconds"]), connection)
-        self.server = server
-        self.remote_mask = 0
+    def __init__(self, app, room):
+        self.room = room
+        super().__init__(app, room.new_match(backdrops.pick()))
+        self.mode = f"LAN {room.mode.upper()}"
+        items = [Item("Resume", self.resume), Item("Settings", self.open_settings)]
+        if room.mode == "spar":
+            items.append(Item("Rotate fighters", self.rotate))
+        items.append(Item("Close room", lambda: app.go(MainMenu(app))))
+        self.pause_menu = ItemList(app, items, top=166)
+        self.victory_menu = ItemList(app, [
+            Item("Next match", self.next_match),
+            Item("Close room", lambda: app.go(MainMenu(app))),
+        ], top=296)
 
-    def rematch_label(self):
-        return "Ready for rematch!" if self.ready[0] else "Rematch"
+    def labels(self):
+        names = self.room.names(self.match)
+        me = self.room.fighter_of(rooms.HOST)
+        if me is not None:
+            names[me] += " (YOU)"
+        return names
 
-    def rematch(self):
-        self.ready[0] = True
+    def watching(self):
+        return self.room.fighter_of(rooms.HOST) is None
+
+    def watch_note(self):
+        return "SPECTATING  -  you are in line for the next match"
 
     def victory_status(self):
-        if self.ready[0]:
-            return "Waiting for the other player..."
-        return "The other player wants a rematch!" if self.ready[1] else ""
+        people = self.room.people
+        return f"{people} in the room. The winner stays on; the next in line come in."
 
-    def receive(self):
-        """The client's keys for this frame."""
-        taps = 0
-        for message in self.connection.poll():
-            if message.get("t") == "input" and isinstance(message.get("m"), int):
-                self.remote_mask = message["m"] & sim.ALL_INPUTS
-                taps |= self.remote_mask & TAP_BITS
-                if self.over and message.get("r") is True:
-                    self.ready[1] = True
-            elif message.get("t") == "bye":
-                self.connection.close()
-        return self.remote_mask | taps
+    def next_match(self):
+        """Winner stays on, the waiting people come in, the rest queue up."""
+        self.room.rotate(self.match.winner)
+        self.start_fresh()
+
+    def rotate(self):
+        self.room.rotate(None)
+        self.start_fresh()
+        self.paused = False
+
+    def start_fresh(self):
+        if not self.room.can_start():
+            self.app.toast("Need at least 2 fighters to start")
+            return
+        self.show_new_match(self.room.new_match(backdrops.pick()))
 
     def tick(self):
-        remote = self.receive()
-        if self.connection.closed:
-            self.lost()
-            return
-        if self.over and all(self.ready):
-            self.ready = [False, False]
-            self.show_new_match(self.new_match())
-        self.match.step((self.local_input(0), remote))
+        for member_id in self.room.poll():
+            self.app.toast("A player left the room")
+        # Anyone who left mid-fight is replaced by a dummy.
+        for i, member_id in enumerate(self.room.lineup):
+            if self.room.member(member_id) is None and i not in self.match.dummies:
+                self.match.dummies = self.match.dummies | {i}
+        masks = []
+        for member_id in self.room.lineup:
+            if member_id == rooms.HOST:
+                masks.append(self.local_input(0))
+            else:
+                masks.append(self.room.take_input(member_id))
+        self.match.step(masks)
         self.effects(self.match.events)
         self.animate()
-        self.connection.send({"t": "state", "s": self.match.snapshot(), "ready": self.ready})
+        snapshot = self.match.snapshot()
+        names = self.room.names(self.match)
+        roster = self.room.roster()
+        self.room.broadcast(lambda member: {
+            "t": "state", "s": snapshot, "game": self.room.game, "names": names,
+            "you": self.room.fighter_of(member.id), "roster": roster})
 
     def close(self):
         super().close()
-        self.server.close()
+        self.room.close()
 
 
 class ClientFight(NetworkFight):
-    labels = (C.NAMES[0], C.NAMES[1] + " (YOU)")
+    """A guest in someone's room: fights when it is their turn, watches otherwise."""
+
     picks_backdrop = False  # the host's choice arrives in every snapshot
 
-    def __init__(self, app, match, connection):
-        super().__init__(app, match, connection)
-        self.wants_rematch = False
+    def __init__(self, app, connection, first_state):
+        self.connection = connection
+        self.you = None
+        self.names = []
+        self.roster = []
+        self.game = None
+        match = sim.Match()
+        match.apply_snapshot(first_state["s"])
+        super().__init__(app, match)
+        self.read_state(first_state)
+        self.pause_menu = ItemList(app, [
+            Item("Resume", self.resume), Item("Settings", self.open_settings),
+            Item("Leave room", lambda: app.go(MainMenu(app))),
+        ], top=176)
+        self.victory_menu = ItemList(app, [
+            Item("Leave room", lambda: app.go(MainMenu(app))),
+        ], top=296)
 
-    def rematch_label(self):
-        return "Ready for rematch!" if self.wants_rematch else "Rematch"
+    def read_state(self, message):
+        you = message.get("you")
+        self.you = you if type(you) is int and 0 <= you < len(self.match.fighters) else None
+        names = message.get("names")
+        if isinstance(names, list):
+            self.names = [str(n)[:16] for n in names[:C.MAX_FIGHTERS]]
+        roster = message.get("roster")
+        if isinstance(roster, list):
+            self.roster = [(str(r[0])[:16], str(r[1])[:24]) for r in roster[:rooms.MAX_ROOM]
+                           if isinstance(r, list) and len(r) == 2]
+        game = message.get("game")
+        if self.game is not None and game != self.game:
+            self.show_new_match(self.match)
+        self.game = game
 
-    def rematch(self):
-        self.wants_rematch = True
+    def labels(self):
+        names = list(self.names) + [C.NAMES[i] for i in range(len(self.names),
+                                                               len(self.match.fighters))]
+        names = names[:len(self.match.fighters)]
+        if self.you is not None:
+            names[self.you] += " (YOU)"
+        return names
+
+    def watching(self):
+        return self.you is None
 
     def victory_status(self):
-        if self.wants_rematch:
-            return "Waiting for the host..."
-        return "The host wants a rematch!" if self.ready[0] else ""
+        return "Waiting for the host to start the next match..."
 
     def tick(self):
         events = []
         for message in self.connection.poll():
             if message.get("t") == "state":
-                was_over = self.over
                 try:
                     self.match.apply_snapshot(message["s"])
                 except (ValueError, KeyError, TypeError, OverflowError):
                     self.connection.close()
                     break
                 events += self.match.events
-                ready = message.get("ready")
-                if isinstance(ready, list) and len(ready) == 2:
-                    self.ready = [bool(r) for r in ready]
-                if was_over and not self.over:  # the rematch started
-                    self.wants_rematch = False
-                    self.show_new_match(self.match)
+                self.read_state(message)
             elif message.get("t") == "bye":
                 self.connection.close()
         if self.connection.closed:
-            self.lost()
+            self.app.go(Notice(self.app, "DISCONNECTED", "The host closed the room or the network dropped."))
             return
-        # The client has one keyboard, so it always uses the Player 1 keys.
-        self.connection.send({"t": "input", "m": self.local_input(0),
-                              "r": self.wants_rematch})
+        # Everyone uses their own Player 1 keys; spectators send nothing useful.
+        mask = self.local_input(0) if self.you is not None else 0
+        self.connection.send({"t": "input", "m": mask})
         self.effects(events)
         self.animate()
+
+    def close(self):
+        super().close()
+        self.connection.send({"t": "bye"})
+        self.connection.close()

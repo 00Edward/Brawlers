@@ -438,6 +438,91 @@ class MusicButtonTests(Base):
         self.assertEqual(self.app.message[0], "No music added yet")
 
 
+class MenuTests(Base):
+    def click(self, pos):
+        view = self.app.viewport()
+        at = (view.x + pos[0] * view.w / C.WIDTH, view.y + pos[1] * view.h / C.HEIGHT)
+        self.app.handle(pygame.event.Event(pygame.MOUSEMOTION, pos=at, rel=(0, 0), buttons=(0, 0, 0)))
+        self.app.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=at, button=1))
+
+    def test_opens_on_the_title_page_then_fades_to_the_menu(self):
+        self.assertIsInstance(self.app.scene, menus.Splash)
+        for _ in range(menus.Splash.FRAMES):
+            self.app.frame()
+        self.assertIsInstance(self.app.scene, menus.MainMenu)
+
+    def test_mute_button_on_the_title_and_loading_pages(self):
+        from game import loading
+        for scene in (menus.Splash(self.app),
+                      loading.LoadingScene(self.app, 0, "DOJO", lambda b: menus.MainMenu(self.app))):
+            self.app.go(scene)
+            self.app.audio.muted = False
+            self.click(scene.mute.rect.center)
+            self.assertTrue(self.app.audio.muted)
+            self.assertIs(self.app.scene, scene)  # the click did not skip the page
+            scene.draw(self.app.canvas)            # now the volume icon
+            self.click(scene.mute.rect.center)
+            self.assertFalse(self.app.audio.muted)
+
+    def test_music_keys(self):
+        sound = self.app.audio
+        self.key(pygame.K_F6)
+        self.assertTrue(sound.muted)
+        self.key(pygame.K_F6)
+        self.assertFalse(sound.muted)
+        moved = []
+        sound.next = lambda step=1: moved.append("next")
+        sound.previous = lambda: moved.append("previous")
+        sound.tracks = ["a.wav"]
+        sound.rescan = lambda: None
+        for key in (pygame.K_F7, pygame.K_F8, pygame.K_F5):
+            self.key(key)
+        self.assertEqual(moved, ["previous", "next", "next"])
+        screen = menus.ControlsScreen(self.app)
+        screen.waiting = (0, "punch")
+        screen.bind(pygame.K_F6)  # music keys cannot be used for fighting
+        self.assertEqual(self.app.options["keys"][0]["punch"], "g")
+
+    def test_menus_cascade(self):
+        from game import lobby, studio
+        menu = menus.MainMenu(self.app)
+        self.app.go(menu)
+        labels = [item.text() for item in menu.items.items]
+        self.assertEqual(labels, ["DOJO", "LAN  >", "STUDIO  >", "SETTINGS  >", "QUIT"])
+        menu.items.items[1].action()
+        lan = self.app.scene
+        self.assertEqual([i.text() for i in lan.items.items], ["JOIN", "HOST  >", "BACK"])
+        lan.items.items[1].action()
+        host = self.app.scene
+        self.assertEqual([i.text() for i in host.items.items], ["SPAR", "MATCH", "BACK"])
+        self.key(pygame.K_ESCAPE)
+        self.assertIsInstance(self.app.scene, lobby.LanMenu)
+        self.app.go(studio.StudioMenu(self.app))
+        self.app.frame()
+        self.assertEqual([i.text() for i in self.app.scene.page.items.items],
+                         ["SCENES", "ACTIONS", "BACK"])
+        settings_page = menus.SettingsScreen(self.app)
+        self.app.go(settings_page)
+        self.assertEqual([i.text() for i in settings_page.items.items],
+                         ["DISPLAY  >", "AUDIO  >", "MATCH RULES  >", "CONTROLS  >", "BACK"])
+        settings_page.items.items[1].action()
+        self.assertEqual(self.app.scene.category, "AUDIO")
+        self.app.frame()
+        self.key(pygame.K_ESCAPE)
+        self.assertIsNone(self.app.scene.category)
+        self.key(pygame.K_ESCAPE)
+        self.assertIsInstance(self.app.scene, menus.MainMenu)
+
+    def test_mute_survives_a_dialogue_scene(self):
+        self.app.audio.muted = True
+        scene = self.app.scenes.create()
+        screen = cutscene.DialogueScene(self.app, scene, lambda: None)
+        self.app.go(screen)
+        self.app.go(menus.MainMenu(self.app))
+        self.assertTrue(self.app.audio.muted)
+        self.assertEqual(self.app.audio.duck, 1.0)
+
+
 class CalloutTests(Base):
     def test_record_play_and_delete_a_callout(self):
         mic = FakeMic(seconds=2)

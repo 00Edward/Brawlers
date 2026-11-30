@@ -121,13 +121,14 @@ class Connection:
 
 
 class HostServer:
-    """Waits for one opponent and answers "is anyone hosting?" broadcasts."""
+    """Takes connections for a room and answers "is anyone hosting?"
+    broadcasts with the room's details."""
 
     def __init__(self, port=C.GAME_PORT, discovery_port=C.DISCOVERY_PORT):
         self.listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         try:
             self.listener.bind(("0.0.0.0", port))
-            self.listener.listen(2)
+            self.listener.listen(8)
         except OSError:
             self.listener.close()
             raise
@@ -144,9 +145,13 @@ class HostServer:
             logging.warning("LAN discovery is unavailable", exc_info=True)
             beacon.close()
 
-    def answer_discovery(self):
+    def answer_discovery(self, info=None):
+        """info: a small dict about the room (mode, people, room size, stage)
+        shown in other players' join lists."""
         if not self.beacon:
             return
+        details = dict(info or {}, port=self.port)
+        reply = DISCOVER_REPLY + json.dumps(details, separators=(",", ":")).encode()[:400]
         for _ in range(8):
             try:
                 data, address = self.beacon.recvfrom(64)
@@ -156,7 +161,7 @@ class HostServer:
                 continue
             if data == DISCOVER_ASK and is_lan_address(address[0]):
                 try:
-                    self.beacon.sendto(DISCOVER_REPLY + str(self.port).encode(), address)
+                    self.beacon.sendto(reply, address)
                 except OSError:
                     pass
 
@@ -178,6 +183,34 @@ class HostServer:
             self.beacon.close()
 
 
+def read_details(payload):
+    """A host's discovery reply: plain digits (older versions) or JSON. Only
+    known, sensible fields are kept. None if it is not a valid reply."""
+    if payload.isdigit():
+        details = {"port": int(payload)}
+    else:
+        try:
+            details = json.loads(payload)
+        except (ValueError, RecursionError):
+            return None
+        if not isinstance(details, dict):
+            return None
+    port = details.get("port")
+    if type(port) is not int or not 0 < port < 65536:
+        return None
+    clean = {"port": port}
+    for key, kind, limit in (("mode", str, 12), ("stage", str, 20), ("people", int, 99),
+                             ("room", int, 99), ("playing", bool, None)):
+        value = details.get(key)
+        if type(value) is kind:
+            if kind is str:
+                value = "".join(c for c in value if c.isprintable())[:limit]
+            elif kind is int and not 0 <= value <= limit:
+                continue
+            clean[key] = value
+    return clean
+
+
 class Finder:
     """Looks for hosts on the local network."""
 
@@ -186,7 +219,7 @@ class Finder:
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
         self.sock.setblocking(False)
-        self.found = {}  # ip -> (port, last seen)
+        self.found = {}  # ip -> (port, last seen, room details)
         self.next_ask = 0.0
         targets = ["255.255.255.255", "127.0.0.1"]
         # Also each adapter's own subnet, for PCs with several adapters.
@@ -195,7 +228,8 @@ class Finder:
         self.targets = list(dict.fromkeys(targets))
 
     def poll(self):
-        """[(ip, port)] of hosts heard from in the last few seconds."""
+        """[(ip, port, details)] of hosts heard from in the last few seconds.
+        details is a dict that may hold mode, people, room and stage."""
         now = time.monotonic()
         if now >= self.next_ask:
             self.next_ask = now + 1.0
@@ -206,17 +240,18 @@ class Finder:
                     pass
         for _ in range(16):
             try:
-                data, (ip, _) = self.sock.recvfrom(64)
+                data, (ip, _) = self.sock.recvfrom(512)
             except (BlockingIOError, InterruptedError):
                 break
             except OSError:
                 continue
-            port = data[len(DISCOVER_REPLY):]
-            if data.startswith(DISCOVER_REPLY) and port.isdigit() and is_lan_address(ip):
-                if 0 < int(port) < 65536:
-                    self.found[ip] = (int(port), now)
+            if not data.startswith(DISCOVER_REPLY) or not is_lan_address(ip):
+                continue
+            details = read_details(data[len(DISCOVER_REPLY):])
+            if details is not None:
+                self.found[ip] = (details.pop("port"), now, details)
         self.found = {ip: v for ip, v in self.found.items() if now - v[1] < 3.5}
-        hosts = [(ip, v[0]) for ip, v in sorted(self.found.items())]
+        hosts = [(ip, v[0], v[2]) for ip, v in sorted(self.found.items())]
         # A host on this PC also answers on 127.0.0.1; do not list it twice.
         if len(hosts) > 1:
             hosts = [h for h in hosts if h[0] != "127.0.0.1"]

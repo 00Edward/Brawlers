@@ -5,22 +5,24 @@
 ## Settings
 
 Open **SETTINGS** from the main menu, or press **Esc** during a fight and choose
-**Settings**. Changes are saved straight away to `settings.json` in the game
-folder. Delete that file to go back to the defaults.
+**Settings**. Settings are grouped into **DISPLAY**, **AUDIO**, **MATCH RULES**
+and **CONTROLS**; Esc goes back up a level. Changes are saved straight away to
+`settings.json` in the game folder. Delete that file to go back to the defaults.
 
 | Setting | Choices |
 |---|---|
-| Full screen | On / off (also F11) |
-| Music | On / off |
+| **Display:** Full screen | On / off (also F11) |
+| **Audio:** Music | On / off |
+| Mute music for now | Silences the music until you unmute (also F6, or the speaker icon) |
 | Music volume | 0% to 100% |
 | Gameplay volume | 0% to 100%; sound effects and voice lines |
 | Shuffle music | On / off |
 | Track | The track playing. Left/Right change it. Enter makes it the opening track (see below). |
 | Previous track / Skip track | Move through your music |
 | Add music files... / Open music folder | See [Your music](#your-music) |
-| Rounds to win | 1, 2 or 3 |
+| **Match Rules:** Rounds to win | 1, 2 or 3 |
 | Round time | 60, 99 or no limit |
-| Controls (view and change) | See [Key bindings](#key-bindings) |
+| **Controls** | See [Key bindings](#key-bindings) |
 
 Round settings changed mid-fight apply from the next match.
 
@@ -28,16 +30,18 @@ Round settings changed mid-fight apply from the next match.
 
 The game ships without music. To add some:
 
-- **Settings > Add music files...** and choose files, or
-- **Settings > Open music folder** and copy files into it, or
+- **Settings > Audio > Add music files...** and choose files, or
+- **Settings > Audio > Open music folder** and copy files into it, or
 - in windowed mode (F11), drag music files onto the game window.
 
 MP3, OGG, WAV and FLAC all work. Music starts by itself when the game opens and
-plays the tracks in turn (or shuffled). **F5** or **Skip track** moves on;
-**Previous track** goes back, even when shuffled.
+plays the tracks in turn (or shuffled). **F8** (or F5) or **Skip track** moves on;
+**F7** or **Previous track** goes back, even when shuffled. **F6** mutes and
+unmutes, as does the speaker icon on the title page and loading screens. The
+keyboard's own media keys work too.
 
 **Opening track:** play the track you want, then press **Enter** (or click) on
-the **Track** line in Settings. It shows `(opens game)` and from then on always
+the **Track** line in Settings > Audio. It shows `(opens game)` and from then on always
 plays first when the game starts. Press it again to clear the choice.
 
 Your music stays on your PC; it is not uploaded to GitHub.
@@ -45,7 +49,7 @@ Your music stays on your PC; it is not uploaded to GitHub.
 ## Backdrop photos
 
 Every fight uses a random photo from the `backdrops` folder as its background,
-toned down so both fighters stand out. Practice shows it full size on a loading
+toned down so the fighters stand out. The Dojo shows it full size on a loading
 screen first, and LAN games show it over the start of round 1. Each photo is
 used once before any repeats.
 
@@ -61,7 +65,7 @@ used once before any repeats.
 **Settings > Controls** lists every action and its key. Click a key, or select
 it and press Enter, then press the new key. If that key was already in use, the
 two swap. **Esc** cancels; **Restore default keys** puts everything back.
-Esc, F5 and F11 cannot be assigned.
+Esc, F5 to F8 and F11 cannot be assigned.
 
 ## Local two-player
 

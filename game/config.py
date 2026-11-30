@@ -17,7 +17,8 @@ WIDTH, HEIGHT = 640, 360
 FPS = 60
 
 GROUND_Y = 324
-NAMES = ("BLACK", "WHITE")
+NAMES = ("BLACK", "WHITE", "GOLD", "BLUE")  # fighters 1-4
+MAX_FIGHTERS = 4
 
 # How many people can play on one keyboard. 1 switches the second local player
 # off (and with it Local Versus); set to 2 to bring both back. LAN is unaffected.
@@ -96,7 +97,7 @@ COMBO_WINDOW = 18  # frames after a punch in which the next press still counts
 # Match flow
 INTRO_FRAMES = 100
 ROUND_OVER_FRAMES = 150
-RESPAWN_FRAMES = 90  # practice dummy, after a knockout
+RESPAWN_FRAMES = 90  # Dojo and Spar: back up this long after a knockout
 # Falling off the island
 WATER_Y = 338          # the sea's surface
 RING_OUT_DAMAGE = 25   # 100 would make a fall an instant knockout
@@ -106,4 +107,4 @@ SAFE_FRAMES = 90       # cannot be hurt for this long after coming back
 # LAN
 GAME_PORT = 50707
 DISCOVERY_PORT = 50708
-PROTOCOL_VERSION = 7
+PROTOCOL_VERSION = 8
