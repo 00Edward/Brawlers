@@ -560,7 +560,7 @@ def draw_home(surface, app, frame, items, caption, hint=None, reel=None):
     app.color_wheels = {}
     mouse = app.to_canvas(pygame.mouse.get_pos()) if pygame.mouse.get_focused() else (-1, -1)
     for box, label, corner, owner in ((user_box, "USER", (user_box.right - 14, user_box.top + 14), 0),
-                                      (cpu_box, {0: "NO CPU", 1: "CPU"}.get(cpus, f"CPU x{cpus}"),
+                                      (cpu_box, "CPU",
                                        (cpu_box.left + 14, cpu_box.top + 14), 1)):
         pygame.draw.rect(surface, (168, 108, 120), box, border_radius=8)
         # The label in the outer corner; the colour wheel in the inner one.
@@ -643,7 +643,7 @@ class MainMenu(Scene):
             if pygame.mouse.get_focused() else False
         pygame.draw.rect(surface, (120, 70, 120) if hover else (66, 46, 88), button,
                          border_radius=button.h // 2)
-        text.draw(surface, f"CPUS  x{self.app.options.get('cpus', 1)}", button.center, 20,
+        text.draw(surface, "CPU", button.center, 20,
                   GOLD if hover else CREAM)
 
 

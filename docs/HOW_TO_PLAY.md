@@ -187,7 +187,7 @@ the sea: a **RING OUT**.
 ## Dojo
 
 The Dojo puts you against up to three CPU dummies that stand still (the
-**CPUS** button on the main menu sets how many). Press **+** or **-** during the
+**CPU** button on the main menu sets how many). Press **+** or **-** during the
 fight, or use **CPUs** in the Esc menu, to add or remove them without leaving. It respawns at full health
 about 1.5 seconds after every knockout, and your knockouts are counted next to
 your name. There is no timer and no rounds; press **Esc** and choose **Leave
