@@ -18,7 +18,35 @@ friends over your home network (LAN): up to four at once, with spectators.
 
 ## Quick start
 
-You need a Windows PC with a keyboard. This takes about five minutes the first time.
+You need a Windows PC with a keyboard.
+
+### The easy way: the installer
+
+1. Download **[MonoBrawlSetup.bat](https://github.com/00Edward/Brawlers/raw/main/installer/MonoBrawlSetup.bat)**
+   (right-click the link, **Save link as...**).
+2. Double-click it. If Windows shows "Windows protected your PC", click **More
+   info**, then **Run anyway** (it is a plain script you can open in Notepad).
+3. In the **Mono Brawl Setup** window, choose a folder (or keep the one shown),
+   leave **Put a Mono Brawl shortcut on the desktop** ticked, and click
+   **Install**.
+
+The window shows each step as it happens, with a progress bar and a list of what
+is downloading:
+
+- **Python**: downloaded from python.org and installed just for you, only if
+  this PC does not already have Python 3.10 or newer. No administrator rights
+  are needed.
+- **The game**: from this repository. If Git is installed it is cloned, so
+  **UPDATE** in the game works; otherwise the ZIP is downloaded.
+- **pygame-ce**: the one library the game needs.
+- **The desktop shortcut.**
+
+Then click **Play now**. Running the installer again on the same folder updates
+the game and keeps your settings, music and recordings.
+
+### The manual way
+
+This takes about five minutes the first time.
 
 ### 1. Install Python
 
