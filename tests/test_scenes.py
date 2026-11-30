@@ -539,6 +539,26 @@ class MenuTests(Base):
         screen.bind(pygame.K_F6)  # music keys cannot be used for fighting
         self.assertEqual(self.app.options["keys"][0]["punch"], "p")
 
+    def test_uninstall_needs_two_presses(self):
+        from unittest import mock
+        page = menus.SettingsScreen(self.app)
+        self.app.go(page)
+        line = next(i for i in page.items.items if i.text() == "UNINSTALL")
+        with mock.patch.object(menus.version, "start_uninstall", return_value=True) as start,                 mock.patch.object(self.app, "quit") as quit_game:
+            line.action()
+            start.assert_not_called()
+            self.assertEqual(line.text(), "PRESS AGAIN TO UNINSTALL")
+            line.action()
+            start.assert_called_once()
+            quit_game.assert_called_once()
+        with mock.patch.object(menus.version, "start_uninstall", return_value=False),                 mock.patch.object(self.app, "quit") as quit_game:
+            line.action()
+            line.action()
+            quit_game.assert_not_called()  # not available: says so and stays open
+        # Not offered over a fight.
+        over_fight = menus.SettingsScreen(self.app, leave=lambda: None)
+        self.assertNotIn("UNINSTALL", [i.text() for i in over_fight.items.items])
+
     def test_menus_cascade(self):
         from game import lobby, studio
         menu = menus.MainMenu(self.app)
@@ -573,7 +593,8 @@ class MenuTests(Base):
         self.app.go(settings_page)
         self.assertEqual([i.text() for i in settings_page.items.items],
                          ["DISPLAY  >", "AUDIO  >", "MATCH RULES  >", "CONTROLS  >",
-                          "FIGHTERS  >", "BACK"])
+                          "FIGHTERS  >", "UNINSTALL", "BACK"])
+        self.assertFalse(settings_page.items.spinning)  # a plain list, not a waterfall
         # A short category drops down in place...
         settings_page.items.items[2].action()  # MATCH RULES
         self.assertEqual(settings_page.section(), "MATCH RULES")
@@ -581,7 +602,7 @@ class MenuTests(Base):
         # Its settings appear under it and push CONTROLS and the rest down.
         self.assertEqual(labels, ["DISPLAY  >", "AUDIO  >", "MATCH RULES  >",
                                   "Rounds to win:  < 2 >", "Round time:  < 99s >", "BACK",
-                                  "CONTROLS  >", "FIGHTERS  >"])  # BACK floats up under them
+                                  "CONTROLS  >", "FIGHTERS  >", "UNINSTALL"])  # BACK floats up under them
         chooseable = [i.text() for i in settings_page.items.items if not i.disabled]
         self.assertEqual(chooseable, ["Rounds to win:  < 2 >", "Round time:  < 99s >", "BACK"])
         self.assertFalse(settings_page.items.spinning)  # all in view, squeezed

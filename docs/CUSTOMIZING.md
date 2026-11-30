@@ -6,7 +6,8 @@
 
 Open **SETTINGS** from the main menu, or press **Esc** during a fight and choose
 **Settings**. Settings are grouped into **DISPLAY**, **AUDIO**, **MATCH RULES**,
-**CONTROLS** and **FIGHTER COLOUR**, all shown on the main menu screen itself.
+**CONTROLS** and **FIGHTER COLOUR**, all shown on the main menu screen itself,
+plus **UNINSTALL** (see [Uninstalling](#uninstalling)).
 A short category (Display, Match Rules, Fighters) drops its settings down as
 bubbles right under it, pushing the categories below it down, with a cash
 register's cha-ching (and a clack when it closes). The other
@@ -137,3 +138,21 @@ python tools/make_shortcut.py
 
 Run from the game folder, this creates (or fixes) a **Mono Brawl** shortcut on
 the desktop that starts the game without a console window.
+
+## Uninstalling
+
+**Settings > UNINSTALL** (on the main menu's Settings, not the one over a fight)
+asks you to press it again, then opens the uninstall window and closes the game.
+You can also double-click `installer\MonoBrawlUninstall.bat`. The window:
+
+1. waits for the game to close;
+2. copies `music`, `scenes`, `callouts` and `settings.json` to
+   **Documents\Mono Brawl saved** (untick **Keep my music...** to skip this);
+3. removes the desktop shortcut, but only if it opens this copy of the game;
+4. removes pygame-ce, only if you tick that box;
+5. sends the game folder to the **Recycle Bin**, so it can be restored.
+
+Python stays installed. If the folder is a Git clone, the window warns that
+unpushed changes go to the Recycle Bin with it. To put your saved files back
+after reinstalling, copy them from Documents\Mono Brawl saved into the new game
+folder.

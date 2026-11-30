@@ -2,7 +2,7 @@
 @echo off
 set "SETUP_FILE=%~f0"
 powershell -NoProfile -STA -ExecutionPolicy Bypass -Command "iex ((Get-Content -LiteralPath $env:SETUP_FILE) -join [char]10)"
-exit /b
+exit /b %errorlevel%
 #>
 
 # ---------------------------------------------------------------------------
@@ -384,5 +384,5 @@ if ($Auto) { $form.Add_Shown({ $installButton.PerformClick() }) }
 [void]$form.ShowDialog()
 if ($Auto) {
     $log.Items | ForEach-Object { Write-Output $_ }
-    if ($global:MonoBrawlSetupFailed) { exit 1 }
+    if ($global:MonoBrawlSetupFailed) { [Environment]::Exit(1) }
 }

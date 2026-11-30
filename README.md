@@ -44,6 +44,13 @@ is downloading:
 Then click **Play now**. Running the installer again on the same folder updates
 the game and keeps your settings, music and recordings.
 
+**Uninstalling:** choose **Settings > UNINSTALL** in the game (press it twice),
+or double-click `installer\MonoBrawlUninstall.bat` in the game folder. A window
+like the installer's sends the game folder and its desktop shortcut to the
+Recycle Bin, so you can restore them. By default it first copies your music,
+voice recordings and settings to **Documents\Mono Brawl saved**. Python is left
+installed; pygame-ce is removed only if you tick the box.
+
 ### The manual way
 
 This takes about five minutes the first time.
@@ -220,6 +227,7 @@ Step-by-step help and fixes for connection problems are in
 | Some key presses go missing | Some keyboards cannot register many keys at once. Rebind keys in **Settings > Controls**. |
 | No music | The game ships without music. Add your own; see [Customizing](docs/CUSTOMIZING.md#your-music). |
 | Recording says "Nothing was heard" | Windows Settings > Privacy & security > Microphone: turn on access for desktop apps. |
+| How do I uninstall? | **Settings > UNINSTALL** (press twice), or run `installer\MonoBrawlUninstall.bat`. See [Quick start](#the-easy-way-the-installer). |
 | Something else went wrong | Look in `game.log` in the game folder; the error is written there. |
 
 ## Project facts

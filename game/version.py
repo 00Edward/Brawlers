@@ -108,3 +108,22 @@ def restart():
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     subprocess.Popen([sys.executable, os.path.join(C.ROOT, "main.py")], cwd=C.ROOT,
                      creationflags=flags)
+
+
+UNINSTALLER = os.path.join(C.ROOT, "installer", "MonoBrawlUninstall.bat")
+
+
+def start_uninstall():
+    """Open the uninstall window for this copy of the game. It waits for the
+    game to close before removing anything. False if it is not available."""
+    if sys.platform != "win32" or not os.path.isfile(UNINSTALLER):
+        return False
+    import shutil
+    import tempfile
+    copy = os.path.join(tempfile.gettempdir(), "MonoBrawlUninstall.bat")
+    shutil.copyfile(UNINSTALLER, copy)  # never run from inside the folder it removes
+    env = dict(os.environ, MONOBRAWL_FOLDER=C.ROOT, MONOBRAWL_WAIT_PID=str(os.getpid()))
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    subprocess.Popen(["cmd.exe", "/c", copy], cwd=tempfile.gettempdir(), env=env,
+                     creationflags=flags)
+    return True

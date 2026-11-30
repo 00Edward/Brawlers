@@ -1036,6 +1036,7 @@ class SettingsScreen(HomePage):
         self.app = app
         self.show = show or app.go
         self.category = category
+        self.uninstall_armed = False
         self.picker = FilePicker(app)
         self.controls = ControlsSection(app)
         self.colour = ColorSection(app)
@@ -1051,6 +1052,9 @@ class SettingsScreen(HomePage):
                         SettingsScreen(app, self.show, leave, name))))
             items.append(Item("CONTROLS  >", lambda: self.show(ControlsScreen(app, self.show, leave))))
             items.append(expander("FIGHTERS", self.fighter_items))
+            if not leave:  # from the main menu only, never in the middle of a fight
+                items.append(Item(lambda: "PRESS AGAIN TO UNINSTALL" if self.uninstall_armed
+                                  else "UNINSTALL", self.uninstall))
             caption, depth = "MAIN MENU  >  SETTINGS", 1
         else:
             items = self.section_items(category)
@@ -1058,6 +1062,8 @@ class SettingsScreen(HomePage):
         if leave:
             caption = caption.replace("MAIN MENU  >  ", "")
         super().__init__(app, caption, items, depth, self.hint_line, leave)
+        if category is None and not leave:
+            self.items.WHEEL_AFTER = len(items) + 1  # the categories stay a plain list
 
     def fighter_items(self):
         """USER and CPU colours, and how many CPUs."""
@@ -1073,6 +1079,22 @@ class SettingsScreen(HomePage):
         for cpu in range(1, app.options.get("cpus", 1) + 1):
             items.append(Item(f"CPU {cpu} COLOUR  >", colour(cpu)))
         return items
+
+    def uninstall(self):
+        """Two presses: then the uninstall window opens and the game closes."""
+        if not self.uninstall_armed:
+            self.uninstall_armed = True
+            self.app.toast("Press UNINSTALL again to remove Mono Brawl")
+            return
+        self.uninstall_armed = False
+        try:
+            started = version.start_uninstall()
+        except OSError:
+            started = False
+        if started:
+            self.app.quit()
+        else:
+            self.app.toast("Uninstall is not available for this copy of the game")
 
     def section_items(self, category):
         app, o = self.app, self.app.options
