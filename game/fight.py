@@ -10,6 +10,7 @@ VICTORY_INPUT_DELAY = 60  # so mashed buttons do not skip the victory screen
 
 
 class FightScene(Scene):
+    music_bar = False  # a game screen: no now playing line
     mode = "VERSUS"         # shown on the loading picture
     picks_backdrop = True   # the LAN client gets the host's instead
 

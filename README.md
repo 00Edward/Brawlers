@@ -123,11 +123,13 @@ All keys can be changed in **Settings > Controls**.
 |---|---|
 | In-game menu (Resume, Settings, Leave match) | Esc |
 | Full screen on/off | F11 |
-| Mute / unmute music | F6 (or the speaker icon on the title and loading pages) |
-| Previous / next music track | F7 / F8 (F5 also skips) |
+| Mute / unmute music (remembered) | F6, or the mute button at the top left |
+| Previous / next music track | F7 / F8 (F5 also skips), or the buttons at the top left |
 | Quit immediately | Ctrl + Shift + Q |
 
-Menus work with the arrow keys or W/S plus Enter, or with the mouse.
+Menus work with the arrow keys or W/S plus Enter, or with the mouse (the wheel
+turns long lists). Every menu page opens on the main menu screen: going deeper
+spins the choices in like a slot machine, and going back slides them left.
 
 The full move list, with damage numbers, is in
 [docs/HOW_TO_PLAY.md](docs/HOW_TO_PLAY.md).

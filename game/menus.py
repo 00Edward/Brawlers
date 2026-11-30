@@ -63,6 +63,55 @@ class MuteButton:
             pygame.draw.line(surface, color, (x + 15, y + 5), (x + 23, y - 5), 3)
 
 
+def _icon(surface, kind, rect, color):
+    """Little media icons: mute (speaker with a cross), volume (speaker with
+    waves), previous and next track."""
+    x, y = rect.x + 3, rect.centery
+    if kind in ("mute", "volume"):
+        pygame.draw.rect(surface, color, (x, y - 2, 3, 5))
+        pygame.draw.polygon(surface, color, ((x + 2, y - 2), (x + 6, y - 6), (x + 6, y + 6), (x + 2, y + 2)))
+        if kind == "mute":
+            pygame.draw.line(surface, color, (x + 8, y - 3), (x + 12, y + 3), 2)
+            pygame.draw.line(surface, color, (x + 8, y + 3), (x + 12, y - 3), 2)
+        else:
+            arc = pygame.Rect(0, 0, 10, 10)
+            arc.center = (x + 7, y)
+            pygame.draw.arc(surface, color, arc, -1.0, 1.0, 2)
+    else:
+        step = -1 if kind == "previous" else 1
+        tip = x + (1 if step < 0 else 10)
+        base = x + (7 if step < 0 else 4)
+        for shift in (0, 5 * step):
+            pygame.draw.polygon(surface, color, ((base + shift, y - 4), (base + shift, y + 4),
+                                                 (tip + shift - 3 * step, y)))
+        bar_x = x if step < 0 else x + 12
+        pygame.draw.line(surface, color, (bar_x, y - 4), (bar_x, y + 4), 2)
+
+
+MUSIC_BUTTONS = (("mute", "F6"), ("previous", "F7"), ("next", "F8"))
+
+
+def draw_music_bar(surface, app):
+    """Top left of every screen but the fight: what is playing, and the music
+    buttons with their keys. The buttons can be clicked too."""
+    track = app.audio.current
+    name = os.path.splitext(track)[0][:24] if track else "No music added"
+    x, y = 6, 4
+    words = ("NOW PLAYING: " + name) if track else name
+    label = text.draw(surface, words, (x, y), 16, CREAM if track else DIM, anchor="topleft")
+    x = label.right + 10
+    rects = {}
+    for action, key in MUSIC_BUTTONS:
+        kind = ("volume" if app.audio.muted else "mute") if action == "mute" else action
+        rect = pygame.Rect(x, y, 18, 14)
+        pygame.draw.rect(surface, (30, 16, 32), rect, border_radius=3)
+        _icon(surface, kind, rect, GOLD)
+        key_rect = text.draw(surface, key, (rect.right + 3, rect.centery), 14, DIM, anchor="midleft")
+        rects[action] = rect.union(key_rect)
+        x = key_rect.right + 9
+    app.music_buttons = rects
+
+
 class Item:
     def __init__(self, label, action=None, adjust=None):
         self.label = label      # text, or a function that returns text
@@ -74,19 +123,53 @@ class Item:
 
 
 class ItemList:
-    """A vertical menu driven by keyboard or mouse."""
+    """A vertical menu driven by keyboard or mouse. With wheel=True and more
+    choices than fit, it becomes a slot wheel: the chosen line sits in the
+    middle at full size, and the lines around it shrink and fade the further
+    away they are, rolling up as you move down the list."""
 
-    def __init__(self, app, items, top, spacing=30, size=28, width=380, center=C.WIDTH // 2):
+    WHEEL_AFTER = 6  # more choices than this make a wheel
+    REACH = 3        # lines shown above and below the chosen one
+
+    def __init__(self, app, items, top, spacing=30, size=28, width=380, center=C.WIDTH // 2,
+                 wheel=False):
         self.app, self.items = app, items
         self.top, self.spacing, self.size = top, spacing, size
         self.width = width
         self.center = center
         self.index = 0
+        self.wheel = wheel
+        self.scroll = 0.0  # where the wheel is turned to (eases toward index)
+
+    @property
+    def spinning(self):
+        return self.wheel and len(self.items) > self.WHEEL_AFTER
+
+    @property
+    def middle(self):
+        return self.top + self.spacing * 2.5
+
+    def place(self, i):
+        """(centre y, scale, opacity) of line i on the wheel."""
+        offset = i - self.scroll
+        distance = abs(offset)
+        scale = max(0.45, 1 - 0.17 * distance)
+        y = self.middle + offset * self.spacing * (1 - 0.06 * min(distance, self.REACH))
+        alpha = max(0, min(255, round(255 * (1 - 0.3 * distance))))
+        return y, scale, alpha
 
     def rect(self, i):
+        if self.spinning:
+            y, scale, _ = self.place(i)
+            height = max(8, round(self.spacing * scale))
+            return pygame.Rect(self.center - self.width // 2, round(y - height / 2),
+                               self.width, height)
         return pygame.Rect(self.center - self.width // 2,
                            self.top + i * self.spacing - self.spacing // 2,
                            self.width, self.spacing)
+
+    def visible(self, i):
+        return not self.spinning or abs(i - self.scroll) <= self.REACH + 0.4
 
     def move(self, step):
         self.index = (self.index + step) % len(self.items)
@@ -116,31 +199,66 @@ class ItemList:
                 self.activate(1)
             elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
                 self.activate()
+        elif event.type == pygame.MOUSEWHEEL and self.spinning:
+            self.move(-1 if event.y > 0 else 1)
         elif event.type in (pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN):
             pos = self.app.to_canvas(event.pos)
             for i in range(len(self.items)):
-                if self.rect(i).collidepoint(pos):
-                    self.index = i
-                    if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-                        item = self.items[i]
-                        if item.action:
-                            item.action()
-                            self.app.audio.sfx("menu")
-                        else:  # click left or right half to lower or raise
-                            self.activate(-1 if pos[0] < self.center else 1)
-                    elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 3:
-                        self.activate(-1)
+                if not self.visible(i) or not self.rect(i).collidepoint(pos):
+                    continue
+                if self.spinning and event.type == pygame.MOUSEMOTION:
+                    break  # the wheel turns by clicking, not by hovering
+                if self.spinning and event.type == pygame.MOUSEBUTTONDOWN and i != self.index:
+                    self.index = i  # first click turns the wheel to it
+                    self.app.audio.sfx("menu")
+                    break
+                self.index = i
+                if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                    item = self.items[i]
+                    if item.action:
+                        item.action()
+                        self.app.audio.sfx("menu")
+                    else:  # click left or right half to lower or raise
+                        self.activate(-1 if pos[0] < self.center else 1)
+                elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 3:
+                    self.activate(-1)
+                break
 
     def draw(self, surface):
+        if not self.spinning:
+            for i, item in enumerate(self.items):
+                selected = i == self.index
+                if selected:
+                    pygame.draw.rect(surface, (120, 70, 120), self.rect(i).inflate(0, -4),
+                                     border_radius=4)
+                text.draw(surface, item.text(), self.rect(i).center, self.size,
+                          GOLD if selected else CREAM)
+            return
+        # Turn the wheel toward the chosen line; going round the end spins it fully.
+        self.scroll += (self.index - self.scroll) * 0.3
+        if abs(self.index - self.scroll) < 0.01:
+            self.scroll = float(self.index)
+        bar = pygame.Rect(self.center - self.width // 2, round(self.middle - self.spacing / 2),
+                          self.width, self.spacing)
+        pygame.draw.rect(surface, (120, 70, 120), bar.inflate(0, -4), border_radius=4)
         for i, item in enumerate(self.items):
-            selected = i == self.index
-            if selected:
-                pygame.draw.rect(surface, (120, 70, 120), self.rect(i).inflate(0, -4), border_radius=4)
-            text.draw(surface, item.text(), self.rect(i).center, self.size,
-                      GOLD if selected else CREAM)
+            if not self.visible(i):
+                continue
+            y, scale, alpha = self.place(i)
+            if alpha <= 0:
+                continue
+            size = max(10, round(self.size * scale))
+            label = item.text()
+            line = pygame.Surface((self.width + 40, size + 8), pygame.SRCALPHA)
+            text.draw(line, label, (line.get_width() // 2, line.get_height() // 2), size,
+                      GOLD if i == self.index else CREAM)
+            line.set_alpha(alpha)
+            surface.blit(line, line.get_rect(center=(self.center, round(y))))
 
 
 class Scene:
+    music_bar = True  # the now playing line at the top left; game screens hide it
+
     def __init__(self, app):
         self.app = app
 
@@ -195,7 +313,8 @@ HOME_TOP, HOME_SPACING, HOME_WIDTH = 160, 29, 260  # the menu list on the home s
 
 def home_items(app, items):
     """A menu list placed where the main menu's is."""
-    return ItemList(app, items, top=HOME_TOP, spacing=HOME_SPACING, width=HOME_WIDTH)
+    return ItemList(app, items, top=HOME_TOP, spacing=HOME_SPACING, width=HOME_WIDTH,
+                    wheel=True)
 
 
 class ShadowBoxer:
@@ -272,140 +391,14 @@ class ShadowBoxer:
         surface.set_clip(None)
 
 
-class ColorScreen(Scene):
-    """Pick your fighter's colour: click a swatch, adjust red/green/blue, or
-    type a hex code or a number. Saved straight away."""
-
-    SWATCH = 22
-
-    def __init__(self, app, show=None, leave=None):
-        super().__init__(app)
-        self.show = show or app.go
-        self.leave = leave
-        self.frame = 0
-        self.typing = None  # (what, text) while typing a number or hex code
-        o = app.options
-
-        def channel(name, index):
-            return Item(lambda: f"{name}:  < {self.rgb[index]} >", lambda: self.start_typing(index),
-                        adjust=lambda step: self.nudge(index, step * 5))
-        self.items = ItemList(app, [
-            channel("Red", 0), channel("Green", 1), channel("Blue", 2),
-            Item(lambda: f"Hex:  {colors.to_hex(self.rgb)}", lambda: self.start_typing("hex")),
-            Item("Use the usual colour", self.reset),
-            Item("Back", self.back),
-        ], top=168, spacing=26, size=22, width=300, center=440)
-        self.swatches = [(name, rgb, pygame.Rect(296 + (i % 8) * 37, 72 + (i // 8) * 32,
-                                                 self.SWATCH + 8, self.SWATCH))
-                         for i, (name, rgb) in enumerate(colors.PRESETS)]
-        o.setdefault("fighter_color", "")
-
-    @property
-    def rgb(self):
-        return colors.parse(self.app.options["fighter_color"]) or sprites.COLORS[0]
-
-    def set(self, rgb):
-        self.app.options["fighter_color"] = colors.to_hex(tuple(max(0, min(255, int(v))) for v in rgb))
-        settings.save(self.app.options)
-
-    def nudge(self, index, step):
-        rgb = list(self.rgb)
-        rgb[index] = max(0, min(255, rgb[index] + step))
-        self.set(rgb)
-
-    def reset(self):
-        self.app.options["fighter_color"] = ""
-        settings.save(self.app.options)
-
-    def start_typing(self, what):
-        self.typing = (what, "")
-
-    def finish_typing(self):
-        what, typed = self.typing
-        self.typing = None
-        if what == "hex":
-            rgb = colors.parse(typed)
-            if rgb:
-                self.set(rgb)
-            else:
-                self.app.toast("Type six hex digits, like FF8800")
-        elif typed:
-            rgb = list(self.rgb)
-            rgb[what] = min(255, int(typed))
-            self.set(rgb)
-
-    def back(self):
-        self.show(SettingsScreen(self.app, self.show, self.leave))
-
-    def update(self):
-        self.frame += 1
-
-    def handle(self, event):
-        if self.typing:
-            if event.type != pygame.KEYDOWN:
-                return
-            what, typed = self.typing
-            if event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
-                self.finish_typing()
-            elif event.key == pygame.K_ESCAPE:
-                self.typing = None
-            elif event.key == pygame.K_BACKSPACE:
-                self.typing = (what, typed[:-1])
-            else:
-                char = event.unicode or ""
-                allowed = "0123456789abcdefABCDEF#" if what == "hex" else "0123456789"
-                limit = 7 if what == "hex" else 3
-                if char and char in allowed and len(typed) < limit:
-                    self.typing = (what, typed + char)
-            return
-        if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
-            self.back()
-            return
-        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-            pos = self.app.to_canvas(event.pos)
-            for name, rgb, rect in self.swatches:
-                if rect.collidepoint(pos):
-                    self.set(rgb)
-                    self.app.audio.sfx("menu")
-                    return
-        self.items.handle(event)
-
-    def draw(self, surface):
-        backdrop(surface)
-        text.draw(surface, "SETTINGS  >  FIGHTER COLOUR", (C.WIDTH // 2, 30), 34, GOLD)
-        # Your fighter, large, on a mid-tone panel so any colour shows.
-        panel = pygame.Rect(36, 64, 220, 250)
-        pygame.draw.rect(surface, (168, 108, 120), panel, border_radius=10)
-        layer = pygame.Surface((180, 140), pygame.SRCALPHA)
-        self.app.sprites.draw(layer, 0, "idle", 1, self.frame // 12 % 4, 90, 127, color=self.rgb)
-        surface.blit(pygame.transform.scale(layer, (270, 210)), (panel.x - 25, panel.y + 30))
-        for name, rgb, rect in self.swatches:
-            pygame.draw.rect(surface, (30, 16, 32), rect.inflate(4, 4), border_radius=4)
-            pygame.draw.rect(surface, rgb, rect, border_radius=3)
-            if rgb == tuple(self.rgb):
-                pygame.draw.rect(surface, GOLD, rect.inflate(6, 6), 2, border_radius=5)
-        self.items.draw(surface)
-        if self.typing:
-            what, typed = self.typing
-            label = "Hex code" if what == "hex" else ("Red", "Green", "Blue")[what]
-            box = pygame.Rect(0, 0, 300, 44)
-            box.center = (440, 330)
-            pygame.draw.rect(surface, (30, 16, 32), box, border_radius=6)
-            text.draw(surface, f"{label}: {typed}_", box.center, 26, GOLD)
-            hint = "Type, then Enter. Esc cancels."
-        else:
-            hint = "Click a colour, use Left/Right, or Enter on a line to type a number."
-            text.draw(surface, "Shown to everyone in LAN games too.", (440, 330), 18, DIM)
-        text.draw(surface, hint, (C.WIDTH // 2, C.HEIGHT - 10), 18, DIM)
-
-
 class Reel:
-    """Menu pages change like a slot machine: the old choices spin out of the
-    window and the new ones spin in, bouncing to a stop. Going deeper spins one
-    way (with a ratchet-and-ding sound), going back spins the other."""
+    """Menu pages change like a slot machine: going deeper, the old choices
+    spin down out of the window and the new ones spin in from above, bouncing
+    to a stop (with a ratchet-and-ding sound). Going back, the page slides away
+    to the left and the one above comes back in from the right."""
 
     FRAMES = 18
-    WINDOW = pygame.Rect(176, 106, 288, 232)  # the caption and the list
+    WINDOW = pygame.Rect(176, 138, 288, 200)  # the list of choices
 
     def __init__(self, app, depth):
         self.app, self.depth = app, depth
@@ -438,6 +431,13 @@ class Reel:
             surface.blit(image, window)
             return
         travel = self.settle(t)
+        if self.direction < 0:  # back out: slide left, the page above comes in from the right
+            surface.set_clip(window)
+            if self.previous is not None:
+                surface.blit(self.previous, (window.x - window.w * travel, window.y))
+            surface.blit(image, (window.x + window.w * (1 - travel), window.y))
+            surface.set_clip(None)
+            return
         height = window.h * self.direction
         new_y = window.y - height * (1 - travel)
         old_y = window.y + height * travel
@@ -474,18 +474,15 @@ def draw_home(surface, app, frame, items, caption, hint=None, reel=None):
             boxer.update()
         boxer.draw(surface, app.sprites, color)
     text.draw(surface, "MONO BRAWL", (C.WIDTH // 2, 70), 84, GOLD)
+    text.draw(surface, caption, (C.WIDTH // 2, 124), 22, CREAM)
     layer = pygame.Surface((C.WIDTH, C.HEIGHT), pygame.SRCALPHA)
-    text.draw(layer, caption, (C.WIDTH // 2, 124), 22, CREAM)
     items.draw(layer)
     if reel is not None:
         reel.draw(surface, layer)
     else:
         surface.blit(layer, (0, 0))
-    if hint is None:
-        track = app.audio.current
-        hint = f"Now playing: {track[:40]}   F6 mute  F7 prev  F8 next" if track else \
-            "Add your own music in Settings > Audio"
-    text.draw(surface, hint, (C.WIDTH // 2, C.HEIGHT - 14), 18, DIM)
+    if hint:
+        text.draw(surface, hint, (C.WIDTH // 2, C.HEIGHT - 14), 18, DIM)
     text.draw(surface, "build " + version.BUILD, (C.WIDTH - 6, 6), 16, DIM, anchor="topright")
 
 
@@ -530,20 +527,100 @@ class MainMenu(Scene):
         draw_home(surface, self.app, self.frame, self.items, "MAIN MENU", reel=self.reel)
 
 
-class UpdateScreen(Scene):
+class HomePage(Scene):
+    """A page of choices shown on the main menu screen itself: the caption says
+    where you are and the list spins in on the reel. Over a fight (leave given)
+    it is drawn plainly so the fight stays in mind. Esc or BACK goes up a level."""
+
+    def __init__(self, app, caption, items, depth=1, hint="", leave=None, back_label="BACK"):
+        super().__init__(app)
+        self.caption, self.hint, self.leave = caption, hint, leave
+        self.frame = 0
+        self.reel = Reel(app, depth)
+        items = items + [Item(back_label, self.back)]
+        if leave:
+            self.items = ItemList(app, items, top=110, spacing=30, size=26, width=320)
+        else:
+            self.items = home_items(app, items)
+
+    def back(self):
+        raise NotImplementedError
+
+    def capture(self, event):
+        """Pages that read typing or a new key take events here first."""
+        return False
+
+    def update(self):
+        self.frame += 1
+
+    def handle(self, event):
+        if self.capture(event):
+            return
+        if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+            self.back()
+        else:
+            self.items.handle(event)
+
+    def hint_text(self):
+        return self.hint() if callable(self.hint) else self.hint
+
+    def draw(self, surface):
+        caption = self.caption() if callable(self.caption) else self.caption
+        if self.leave:
+            backdrop(surface)
+            text.draw(surface, caption, (C.WIDTH // 2, 40), 30, GOLD)
+            self.items.draw(surface)
+            text.draw(surface, self.hint_text() or "Esc returns to the game.",
+                      (C.WIDTH // 2, C.HEIGHT - 12), 18, DIM)
+        else:
+            draw_home(surface, self.app, self.frame, self.items, caption,
+                      self.hint_text() or None, reel=self.reel)
+        self.draw_extra(surface)
+
+    def draw_extra(self, surface):
+        pass
+
+
+class MenuPage(HomePage):
+    """A page under the main menu with a few choices."""
+
+    def __init__(self, app, title, items, back, hint="", depth=1):
+        self._back = back
+        self.title = title
+        super().__init__(app, "MAIN MENU  >  " + title, items, depth, hint)
+
+    def back(self):
+        self._back()
+
+
+class StageSelect(HomePage):
+    """DOJO: pick the stage."""
+
+    def __init__(self, app, chosen):
+        self.chosen = chosen
+        items = [Item(level["name"], lambda i=i: self.chosen(i)) for i, level in enumerate(LEVELS)]
+        super().__init__(app, "MAIN MENU  >  DOJO", items, depth=1,
+                         hint="Pick a stage. The background is a random photo every fight.")
+
+    def back(self):
+        self.app.go(MainMenu(self.app))
+
+
+class UpdateScreen(HomePage):
     """Pull the latest version from GitHub, then restart to use it."""
 
+    HEADLINES = {"checking": "checking...", "up_to_date": "up to date", "updated": "updated!",
+                 "no_git": "update by hand", "local_changes": "not updated", "error": "not updated"}
+
     def __init__(self, app, updater=None):
-        super().__init__(app)
         self.updater = updater or version.Updater()
         self.updater.start()
-        self.items = ItemList(app, [
-            Item(self.main_label, self.main_action),
-            Item("BACK", self.back),
-        ], top=250, spacing=32, width=320)
+        super().__init__(app, lambda: "MAIN MENU  >  UPDATE:  " + self.HEADLINES[self.updater.state],
+                         [Item(self.main_label, self.main_action)], depth=1,
+                         hint=lambda: self.updater.detail[:90])
 
     def main_label(self):
-        return {"updated": "RESTART NOW", "no_git": "OPEN THE GITHUB PAGE",
+        return {"updated": "RESTART NOW", "no_git": "OPEN GITHUB PAGE",
                 "checking": "CHECKING..."}.get(self.updater.state, "CHECK AGAIN")
 
     def main_action(self):
@@ -566,128 +643,25 @@ class UpdateScreen(Scene):
     def back(self):
         self.app.go(MainMenu(self.app))
 
-    def handle(self, event):
-        if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
-            self.back()
-        else:
-            self.items.handle(event)
 
-    def draw(self, surface):
-        backdrop(surface)
-        text.draw(surface, "UPDATE", (C.WIDTH // 2, 54), 58, GOLD)
-        text.draw(surface, f"This copy: build {version.BUILD}", (C.WIDTH // 2, 104), 22, DIM)
-        state = self.updater.state
-        headline = {"checking": "Checking...", "up_to_date": "Up to date",
-                    "updated": "Updated!", "no_git": "Update by hand",
-                    "local_changes": "Not updated", "error": "Not updated"}[state]
-        text.draw(surface, headline, (C.WIDTH // 2, 150), 40,
-                  GOLD if state in ("updated", "up_to_date") else CREAM)
-        text.draw(surface, self.updater.detail[:90], (C.WIDTH // 2, 196), 20, CREAM)
-        if state == "no_git":
-            text.draw(surface, "Download the ZIP again from " + version.REPO_URL,
-                      (C.WIDTH // 2, 218), 18, DIM)
-        self.items.draw(surface)
-        text.draw(surface, "LAN rooms only accept players on the same build.",
-                  (C.WIDTH // 2, C.HEIGHT - 14), 18, DIM)
-
-
-class MenuPage(Scene):
-    """A titled list of choices that opens other pages. Esc goes back."""
-
-    def __init__(self, app, title, items, back, hint="", depth=1):
-        super().__init__(app)
-        self.title, self.back, self.hint = title, back, hint
-        self.reel = Reel(app, depth)
-        self.items = home_items(app, items + [Item("BACK", back)])
-        self.frame = 0
-
-    def update(self):
-        self.frame += 1
-
-    def handle(self, event):
-        if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
-            self.back()
-        else:
-            self.items.handle(event)
-
-    def draw(self, surface):
-        draw_home(surface, self.app, self.frame, self.items, "MAIN MENU  >  " + self.title,
-                  self.hint or None, reel=self.reel)
-
-
-class StageSelect(Scene):
-    def __init__(self, app, chosen):
-        super().__init__(app)
-        self.chosen = chosen
-        self.index = 0
-        # The layouts over a sample photo; each fight gets a random one.
-        photos = backdrops.names()
-        count, gap = len(LEVELS), 24
-        width = min(256, (C.WIDTH - 64 - gap * (count - 1)) // count)
-        height = width * 9 // 16
-        left = (C.WIDTH - (width * count + gap * (count - 1))) // 2
-        self.previews = [pygame.transform.smoothscale(
-            render.build_stage(i, photos[i * 7 % len(photos)] if photos else None),
-            (width, height)) for i in range(count)]
-        self.random_note = bool(photos)
-        self.rects = [pygame.Rect(left + i * (width + gap), 108, width, height)
-                      for i in range(count)]
-
-    def handle(self, event):
-        if event.type == pygame.KEYDOWN:
-            if event.key == pygame.K_ESCAPE:
-                self.app.go(MainMenu(self.app))
-            elif event.key in (pygame.K_LEFT, pygame.K_a, pygame.K_RIGHT, pygame.K_d):
-                step = -1 if event.key in (pygame.K_LEFT, pygame.K_a) else 1
-                self.index = (self.index + step) % len(LEVELS)
-                self.app.audio.sfx("menu")
-            elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
-                self.chosen(self.index)
-        elif event.type in (pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN):
-            pos = self.app.to_canvas(event.pos)
-            for i, rect in enumerate(self.rects):
-                if rect.collidepoint(pos):
-                    self.index = i
-                    if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-                        self.chosen(i)
-
-    def draw(self, surface):
-        backdrop(surface)
-        text.draw(surface, "CHOOSE A STAGE", (C.WIDTH // 2, 54), 52, GOLD)
-        for i, (preview, rect) in enumerate(zip(self.previews, self.rects)):
-            pygame.draw.rect(surface, GOLD if i == self.index else (90, 70, 100), rect.inflate(10, 10))
-            surface.blit(preview, rect)
-            text.draw(surface, LEVELS[i]["name"], (rect.centerx, rect.bottom + 24), 30,
-                      GOLD if i == self.index else CREAM)
-        if self.random_note:
-            text.draw(surface, "The background is a random photo every fight",
-                      (C.WIDTH // 2, 300), 20, DIM)
-        text.draw(surface, "Left/Right to choose, Enter to fight, Esc to go back",
-                  (C.WIDTH // 2, C.HEIGHT - 20), 20, DIM)
-
-
-class SettingsScreen(Scene):
-    """Used from the main menu and on top of a running fight. show(scene)
-    switches screens; leave() is given when there is a fight to go back to.
-    Without a category it lists the categories; with one, that page."""
+class SettingsScreen(HomePage):
+    """Settings, on the main menu screen. Without a category it lists the
+    categories; with one, that category's settings on the slot wheel."""
 
     CATEGORIES = ("DISPLAY", "AUDIO", "MATCH RULES")
 
     def __init__(self, app, show=None, leave=None, category=None):
-        super().__init__(app)
         self.show = show or app.go
-        self.leave = leave
         self.category = category
-        self.frame = 0
         self.picker = FilePicker(app)
         o = app.options
 
-        def flag(label, key):
-            return Item(lambda: f"{label}:  {'ON' if o[key] else 'OFF'}",
+        def flag(label, key, on="ON", off="OFF"):
+            return Item(lambda: f"{label}:  {on if o[key] else off}",
                         adjust=lambda _: self.set(key, not o[key]))
 
         def level(label, key):
-            return Item(lambda: f"{label}:  < {'|' * o[key]}{'.' * (10 - o[key])}  {o[key] * 10}% >",
+            return Item(lambda: f"{label}:  < {o[key] * 10}% >",
                         adjust=lambda d: self.set(key, max(0, min(10, o[key] + d))))
 
         def cycle(label, key, values, names):
@@ -695,46 +669,41 @@ class SettingsScreen(Scene):
                         adjust=lambda d: self.set(key, values[(values.index(o[key]) + d) % len(values)]))
 
         def page(name):
-            return lambda: self.show(SettingsScreen(app, self.show, self.leave, name))
+            return lambda: self.show(SettingsScreen(app, self.show, leave, name))
 
         if category is None:
             items = [Item(f"{name}  >", page(name)) for name in self.CATEGORIES]
-            items.append(Item("CONTROLS  >",
-                              lambda: self.show(ControlsScreen(app, self.show, self.leave))))
+            items.append(Item("CONTROLS  >", lambda: self.show(ControlsScreen(app, self.show, leave))))
             items.append(Item("FIGHTER COLOUR  >",
-                              lambda: self.show(ColorScreen(app, self.show, self.leave))))
-            items.append(Item("BACK", self.back))
-            if leave:  # over a fight: the plain look
-                self.items = ItemList(app, items, top=130, spacing=32, width=300)
-            else:
-                self.items = home_items(app, items)
-                self.reel = Reel(app, 1)
-            return
-        items = {
-            "DISPLAY": [flag("Full screen", "fullscreen")],
-            "AUDIO": [
-                flag("Music", "music_on"),
-                Item(lambda: f"Mute music for now:  {'YES' if app.audio.muted else 'NO'}",
-                     self.toggle_mute, adjust=lambda _: self.toggle_mute()),
-                level("Music volume", "music_volume"),
-                level("Gameplay volume", "sfx_volume"),
-                flag("Shuffle music", "shuffle"),
-                Item(self.track_label, self.toggle_opening, adjust=self.change_track),
-                Item("<<  Previous track", lambda: self.change_track(-1)),
-                Item("Skip track  >>", lambda: self.change_track(1)),
-                Item("Add music files...", self.pick_files),
-                Item("Open music folder", self.open_folder),
-            ],
-            "MATCH RULES": [
-                cycle("Rounds to win", "rounds_to_win", (1, 2, 3), ("1", "2", "3")),
-                cycle("Round time", "round_seconds", (0, 60, 99), ("NO LIMIT", "60", "99")),
-            ],
-        }[category]
-        self.items = ItemList(app, items + [Item("Back", self.back)],
-                              top=74, spacing=24, size=23)
-
-    def toggle_mute(self):
-        self.app.audio.toggle_mute()
+                              lambda: self.show(ColorScreen(app, self.show, leave))))
+            caption, hint, depth = "MAIN MENU  >  SETTINGS", "Pick a category.", 1
+        else:
+            items = {
+                "DISPLAY": [flag("Full screen", "fullscreen")],
+                "AUDIO": [
+                    flag("Music", "music_on"),
+                    Item(lambda: f"Mute:  {'YES' if app.audio.muted else 'NO'}",
+                         self.toggle_mute, adjust=lambda _: self.toggle_mute()),
+                    level("Music volume", "music_volume"),
+                    level("Gameplay volume", "sfx_volume"),
+                    flag("Shuffle music", "shuffle"),
+                    Item(self.opening_label, lambda: self.change_opening(1),
+                         adjust=self.change_opening),
+                    Item("Add music files...", self.pick_files),
+                ],
+                "MATCH RULES": [
+                    cycle("Rounds to win", "rounds_to_win", (1, 2, 3), ("1", "2", "3")),
+                    cycle("Round time", "round_seconds", (0, 60, 99), ("NO LIMIT", "60s", "99s")),
+                ],
+            }[category]
+            caption = f"MAIN MENU  >  SETTINGS  >  {category}"
+            hint = {"DISPLAY": "F11 also switches full screen.",
+                    "AUDIO": "The music buttons and their keys are at the top left.",
+                    "MATCH RULES": "Changes apply from the next match."}[category]
+            depth = 2
+        if leave:
+            caption = caption.replace("MAIN MENU  >  ", "")
+        super().__init__(app, caption, items, depth, hint, leave)
 
     def set(self, key, value):
         self.app.options[key] = value
@@ -744,59 +713,44 @@ class SettingsScreen(Scene):
         else:
             self.app.audio.apply()
 
-    def track_label(self):
-        sound = self.app.audio
-        if not sound.tracks:
-            return "Track:  no music added yet"
-        name = sound.current or "-"
-        star = "  (opens game)" if name == self.app.options["opening_track"] else ""
-        return f"Track:  < {os.path.splitext(name)[0][:24]} >{star}"
+    def toggle_mute(self):
+        self.app.audio.toggle_mute()
 
-    def toggle_opening(self):
-        """Enter on the Track line: this track always plays first at launch."""
-        options, current = self.app.options, self.app.audio.current
-        if not current:
-            self.app.toast("Play a track first")
-            return
-        if options["opening_track"] == current:
-            options["opening_track"] = ""
-            self.app.toast("No opening track: music starts in the usual order")
-        else:
-            options["opening_track"] = current
-            self.app.toast(f"{os.path.splitext(current)[0][:30]} will open the game")
-        settings.save(options)
-
-    def change_track(self, step):
+    def opening_choices(self):
         sound = self.app.audio
         sound.rescan()
-        if not sound.tracks:
-            self.app.toast("No music added yet")
-            return
-        if not self.app.options["music_on"]:
-            self.app.toast("Music is off")
-            return
-        if step < 0:
-            sound.previous()
+        choices = [""] + list(sound.tracks)
+        current = self.app.options["opening_track"]
+        if current and current not in choices:
+            choices.append(current)  # chosen before, but the file has gone
+        return choices
+
+    def opening_label(self):
+        current = self.app.options["opening_track"]
+        if not current:
+            name = "NONE"
         else:
-            sound.next()
-        if sound.current:
-            self.app.toast(f"Now playing: {os.path.splitext(sound.current)[0][:40]}")
+            name = os.path.splitext(current)[0][:22]
+            if current not in self.app.audio.tracks:
+                name += " (missing)"
+        return f"Opening song:  < {name} >"
+
+    def change_opening(self, step):
+        choices = self.opening_choices()
+        current = self.app.options["opening_track"]
+        index = choices.index(current) if current in choices else 0
+        self.app.options["opening_track"] = choices[(index + step) % len(choices)]
+        settings.save(self.app.options)
 
     def pick_files(self):
         self.picker.open("Choose music", self.app.add_music, many=True)
 
     def update(self):
-        self.frame += 1
+        super().update()
         self.picker.update()
 
-    def open_folder(self):
-        try:
-            os.makedirs(C.MUSIC_DIR, exist_ok=True)
-            os.startfile(C.MUSIC_DIR)
-            if self.app.options["fullscreen"]:
-                pygame.display.iconify()
-        except (AttributeError, OSError):
-            self.app.toast(f"Put music in: {C.MUSIC_DIR}")
+    def capture(self, event):
+        return self.picker.busy  # wait for the file window
 
     def back(self):
         if self.category:
@@ -806,62 +760,61 @@ class SettingsScreen(Scene):
         else:
             self.app.go(MainMenu(self.app))
 
-    def handle(self, event):
+    def hint_text(self):
         if self.picker.busy:
-            return
-        if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
-            self.back()
-        else:
-            self.items.handle(event)
+            return "Choose your music in the file window..."
+        return super().hint_text()
 
     def close(self):
         self.picker.close()
 
-    def draw(self, surface):
-        if self.category is None and not self.leave:
-            draw_home(surface, self.app, self.frame, self.items, "MAIN MENU  >  SETTINGS",
-                      "Pick a category.", reel=self.reel)
-            return
-        backdrop(surface)
-        title = "SETTINGS" if not self.category else f"SETTINGS  >  {self.category}"
-        text.draw(surface, title, (C.WIDTH // 2, 30), 38, GOLD)
-        self.items.draw(surface)
-        hints = {
-            None: "Esc returns to the game." if self.leave else "Pick a category.",
-            "DISPLAY": "F11 also switches full screen.",
-            "AUDIO": f"{len(self.app.audio.tracks)} track(s).  F6 mute, F7 previous, "
-                     "F8 next.  Enter on Track: it opens the game.",
-            "MATCH RULES": "Changes apply from the next match.",
-        }
-        hint = "Choose your music in the file window..." if self.picker.busy \
-            else hints[self.category]
-        text.draw(surface, hint, (C.WIDTH // 2, C.HEIGHT - 12), 18, DIM)
 
+class ControlsScreen(HomePage):
+    """Every action and its key, on the slot wheel. Enter (or click) a line,
+    then press the new key."""
 
-class ControlsScreen(Scene):
-    """Both players' keys side by side. Pick one and press a new key."""
-
-    RESTORE = len(settings.ACTIONS)
-    BACK = RESTORE + 1
     TITLES = {"left": "Move left", "right": "Move right", "jump": "Jump",
-              "up": "Up (high guard)", "down": "Duck", "sprint": "Sprint",
+              "up": "Up / high guard", "down": "Duck", "sprint": "Sprint",
               "punch": "Punch", "kick": "Kick", "block": "Block",
               "push": "Push", "grab": "Grab (hold)"}
 
     def __init__(self, app, show=None, leave=None):
-        super().__init__(app)
         self.show = show or app.go
-        self.leave = leave
-        self.row, self.player = 0, 0
         self.waiting = None  # (player, action) waiting for a new key
+        items = []
+        for player in range(C.LOCAL_PLAYERS):
+            prefix = f"P{player + 1} " if C.LOCAL_PLAYERS > 1 else ""
+            for action in settings.ACTIONS:
+                items.append(Item(self.label_for(player, action, prefix),
+                                  lambda p=player, a=action: self.wait_for(p, a)))
+        items.append(Item("Restore default keys", self.restore))
+        caption = "SETTINGS  >  CONTROLS" if leave else "MAIN MENU  >  SETTINGS  >  CONTROLS"
+        super().__init__(app, caption, items, depth=2, hint=self.hint_line, leave=leave)
 
-    def cell(self, row, player):
-        """Where one key is drawn and clicked."""
-        left = 232 if C.LOCAL_PLAYERS > 1 else 300
-        return pygame.Rect(left + player * 180, 60 + row * 19, 168, 17)
+    def label_for(self, player, action, prefix):
+        def label():
+            if self.waiting == (player, action):
+                return f"{prefix}{self.TITLES[action]}:  press a key"
+            key = self.app.options["keys"][player][action].upper()
+            return f"{prefix}{self.TITLES[action]}:  {key}"
+        return label
 
-    def button(self, row):
-        return pygame.Rect(C.WIDTH // 2 - 120, 274 + (row - self.RESTORE) * 26, 240, 24)
+    def hint_line(self):
+        if self.waiting:
+            return "Press the new key, or Esc to cancel."
+        return "Up+Punch uppercut. In the air Duck+Punch/Kick dive bombs. Hold Grab, mash Push."
+
+    def wait_for(self, player, action):
+        self.waiting = (player, action)
+
+    def capture(self, event):
+        if not self.waiting:
+            return False
+        if event.type == pygame.KEYDOWN:
+            if event.key != pygame.K_ESCAPE:
+                self.bind(event.key)
+            self.waiting = None
+        return True
 
     def bind(self, key):
         """Give the waiting action this key. Whoever had it gets the old one."""
@@ -887,80 +840,111 @@ class ControlsScreen(Scene):
     def back(self):
         self.show(SettingsScreen(self.app, self.show, self.leave))
 
-    def activate(self):
-        self.app.audio.sfx("menu")
-        if self.row == self.RESTORE:
-            self.restore()
-        elif self.row == self.BACK:
-            self.back()
+
+class ColorScreen(HomePage):
+    """Your fighter's colour: run through the ready-made colours, set red,
+    green and blue, or type a hex code. The fighter on the left of the main
+    menu shows it straight away."""
+
+    def __init__(self, app, show=None, leave=None):
+        self.show = show or app.go
+        self.typing = None  # (what, text) while typing a number or hex code
+        app.options.setdefault("fighter_color", "")
+
+        def channel(name, index):
+            return Item(lambda: f"{name}:  < {self.rgb[index]} >", lambda: self.start_typing(index),
+                        adjust=lambda step: self.nudge(index, step * 5))
+        items = [
+            Item(lambda: f"Colour:  < {self.preset_name()} >", lambda: self.next_preset(1),
+                 adjust=self.next_preset),
+            channel("Red", 0), channel("Green", 1), channel("Blue", 2),
+            Item(lambda: f"Hex:  {colors.to_hex(self.rgb)}", lambda: self.start_typing("hex")),
+            Item("Use the usual colour", self.reset),
+        ]
+        caption = "SETTINGS  >  FIGHTER COLOUR" if leave else \
+            "MAIN MENU  >  SETTINGS  >  FIGHTER COLOUR"
+        super().__init__(app, caption, items, depth=2, hint=self.hint_line, leave=leave)
+
+    @property
+    def rgb(self):
+        return colors.parse(self.app.options["fighter_color"]) or sprites.COLORS[0]
+
+    def preset_name(self):
+        for name, rgb in colors.PRESETS:
+            if rgb == tuple(self.rgb):
+                return name
+        return "CUSTOM"
+
+    def next_preset(self, step):
+        names = [rgb for _, rgb in colors.PRESETS]
+        current = tuple(self.rgb)
+        index = names.index(current) if current in names else -1 if step > 0 else 0
+        self.set(names[(index + step) % len(names)])
+
+    def set(self, rgb):
+        self.app.options["fighter_color"] = colors.to_hex(tuple(max(0, min(255, int(v))) for v in rgb))
+        settings.save(self.app.options)
+
+    def nudge(self, index, step):
+        rgb = list(self.rgb)
+        rgb[index] = max(0, min(255, rgb[index] + step))
+        self.set(rgb)
+
+    def reset(self):
+        self.app.options["fighter_color"] = ""
+        settings.save(self.app.options)
+
+    def start_typing(self, what):
+        self.typing = (what, "")
+
+    def finish_typing(self):
+        what, typed = self.typing
+        self.typing = None
+        if what == "hex":
+            rgb = colors.parse(typed)
+            if rgb:
+                self.set(rgb)
+            else:
+                self.app.toast("Type six hex digits, like FF8800")
+        elif typed:
+            rgb = list(self.rgb)
+            rgb[what] = min(255, int(typed))
+            self.set(rgb)
+
+    def hint_line(self):
+        if self.typing:
+            what, typed = self.typing
+            label = "Hex code" if what == "hex" else ("Red", "Green", "Blue")[what]
+            return f"{label}: {typed}_    (Enter to set, Esc to cancel)"
+        return "Left/Right to change, Enter on a line to type. Everyone sees it in LAN games."
+
+    def capture(self, event):
+        if not self.typing:
+            return False
+        if event.type != pygame.KEYDOWN:
+            return True
+        what, typed = self.typing
+        if event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+            self.finish_typing()
+        elif event.key == pygame.K_ESCAPE:
+            self.typing = None
+        elif event.key == pygame.K_BACKSPACE:
+            self.typing = (what, typed[:-1])
         else:
-            self.waiting = (self.player, settings.ACTIONS[self.row])
+            char = event.unicode or ""
+            allowed = "0123456789abcdefABCDEF#" if what == "hex" else "0123456789"
+            limit = 7 if what == "hex" else 3
+            if char and char in allowed and len(typed) < limit:
+                self.typing = (what, typed + char)
+        return True
 
-    def target_at(self, pos):
-        """(row, player) under the mouse, or None."""
-        for row in range(len(settings.ACTIONS)):
-            for player in range(C.LOCAL_PLAYERS):
-                if self.cell(row, player).collidepoint(pos):
-                    return row, player
-        for row in (self.RESTORE, self.BACK):
-            if self.button(row).collidepoint(pos):
-                return row, self.player
-        return None
+    def draw_extra(self, surface):
+        if self.leave:  # over a fight there is no menu fighter, so show a swatch
+            pygame.draw.rect(surface, (30, 16, 32), (C.WIDTH // 2 - 40, 300, 80, 26), border_radius=4)
+            pygame.draw.rect(surface, self.rgb, (C.WIDTH // 2 - 37, 303, 74, 20), border_radius=3)
 
-    def handle(self, event):
-        if self.waiting:
-            if event.type == pygame.KEYDOWN:
-                if event.key != pygame.K_ESCAPE:
-                    self.bind(event.key)
-                self.waiting = None
-            return
-        if event.type == pygame.KEYDOWN:
-            if event.key == pygame.K_ESCAPE:
-                self.back()
-            elif event.key in (pygame.K_UP, pygame.K_w):
-                self.row = (self.row - 1) % (self.BACK + 1)
-            elif event.key in (pygame.K_DOWN, pygame.K_s):
-                self.row = (self.row + 1) % (self.BACK + 1)
-            elif event.key in (pygame.K_LEFT, pygame.K_a, pygame.K_RIGHT, pygame.K_d):
-                self.player = (self.player + 1) % C.LOCAL_PLAYERS
-            elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
-                self.activate()
-        elif event.type in (pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN):
-            target = self.target_at(self.app.to_canvas(event.pos))
-            if target:
-                self.row, self.player = target
-                if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-                    self.activate()
-
-    def draw(self, surface):
-        backdrop(surface)
-        text.draw(surface, "CONTROLS", (C.WIDTH // 2, 22), 36, GOLD)
-        for player in range(C.LOCAL_PLAYERS):
-            title = f"PLAYER {player + 1} ({C.NAMES[player]})" if C.LOCAL_PLAYERS > 1 \
-                else "KEY"
-            text.draw(surface, title, (self.cell(0, player).centerx, 46), 20, GOLD)
-        keys = self.app.options["keys"]
-        for row, action in enumerate(settings.ACTIONS):
-            text.draw(surface, self.TITLES[action], (80, self.cell(row, 0).centery), 20,
-                      CREAM, anchor="midleft")
-            for player in range(C.LOCAL_PLAYERS):
-                rect = self.cell(row, player)
-                selected = (row, player) == (self.row, self.player)
-                pygame.draw.rect(surface, (120, 70, 120) if selected else (66, 46, 88),
-                                 rect, border_radius=4)
-                waiting = self.waiting == (player, action)
-                label = "PRESS A KEY..." if waiting else keys[player][action].upper()
-                text.draw(surface, label, rect.center, 18, GOLD if selected else CREAM)
-        for row, label in ((self.RESTORE, "Restore default keys"), (self.BACK, "Back")):
-            rect = self.button(row)
-            if row == self.row:
-                pygame.draw.rect(surface, (120, 70, 120), rect, border_radius=4)
-            text.draw(surface, label, rect.center, 24, GOLD if row == self.row else CREAM)
-        if self.waiting:
-            hint = "Press the new key, or Esc to cancel."
-        else:
-            hint = "Up+Punch uppercut. In the air Duck+Punch/Kick dive bombs. Hold Grab, mash Push to escape."
-        text.draw(surface, hint, (C.WIDTH // 2, C.HEIGHT - 12), 18, DIM)
+    def back(self):
+        self.show(SettingsScreen(self.app, self.show, self.leave))
 
 
 class Notice(Scene):

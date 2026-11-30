@@ -36,6 +36,7 @@ class App:
         self.clock = pygame.time.Clock()
         self.frame_count = 0      # frames drawn so far (menu animations use it)
         self.menu_snapshot = None  # the last menu page's choices, for the reel
+        self.music_buttons = {}    # where the clickable music buttons are
         self.tapped = set()  # keys that went down this frame
         self.message = ("", 0)
         self.running = True
@@ -94,6 +95,13 @@ class App:
             # Pick up files the player copied into the music folder meanwhile.
             self.audio.rescan()
             self.audio.apply()
+        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1 and self.music_buttons:
+            pos = self.to_canvas(event.pos)
+            for action, rect in self.music_buttons.items():
+                if rect.collidepoint(pos):
+                    key = {"mute": pygame.K_F6, "previous": pygame.K_F7, "next": pygame.K_F8}[action]
+                    self.music_key(key)
+                    return
         if event.type == pygame.KEYDOWN:
             # Force quit from anywhere: Ctrl + Shift + Q
             if event.key == pygame.K_q and getattr(event, "mod", 0) & pygame.KMOD_CTRL \
@@ -149,6 +157,10 @@ class App:
             self.handle(event)
         self.scene.update()
         self.scene.draw(self.canvas)
+        if getattr(self.scene, "music_bar", True):
+            menus.draw_music_bar(self.canvas, self)
+        else:
+            self.music_buttons = {}
         message, frames = self.message
         if frames:
             self.message = (message, frames - 1)

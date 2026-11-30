@@ -13,7 +13,7 @@ import shutil
 import pygame
 
 from . import config as C
-from . import scenes, voice
+from . import scenes, settings, voice
 
 MUSIC_TYPES = (".mp3", ".ogg", ".wav", ".flac")
 TRACK_END = pygame.USEREVENT + 1
@@ -53,7 +53,7 @@ class Audio:
         self.tracks = []
         self.current = None     # file name of the track that is playing
         self.history = []       # tracks played before this one, for Previous
-        self.muted = False      # music silenced for now (the track keeps going)
+        self.muted = bool(options.get("muted"))  # music silenced (the track keeps going)
         self.duck = 1.0         # share of the music volume (dialogue scenes lower it)
         self.sounds = {}
         self.voice = None       # the callout being spoken
@@ -95,7 +95,10 @@ class Audio:
             pygame.mixer.music.set_volume(level)
 
     def toggle_mute(self):
+        """Mute or unmute; remembered for the next time the game opens."""
         self.muted = not self.muted
+        self.options["muted"] = self.muted
+        settings.save(self.options)
         self.music_volume()
         return self.muted
 

@@ -373,69 +373,106 @@ class ClipEditorTests(Base):
         self.assertLess(scenes.clip_seconds(scene.clip(1)), 1.6)
 
 
-class MusicButtonTests(Base):
-    def test_skip_and_previous_buttons(self):
+class AudioSettingsTests(Base):
+    def audio_page(self):
+        screen = menus.SettingsScreen(self.app, category="AUDIO")
+        self.app.go(screen)
+        return screen
+
+    def line(self, screen, start):
+        return next(i for i, item in enumerate(screen.items.items) if item.text().startswith(start))
+
+    def test_no_folder_skip_or_previous_lines(self):
+        labels = [item.text() for item in self.audio_page().items.items]
+        for gone in ("Open music folder", "Skip track", "<<  Previous track", "Track:"):
+            self.assertFalse(any(label.startswith(gone) for label in labels), gone)
+        self.assertIn("Mute:  NO", labels)
+
+    def test_mute_is_remembered(self):
+        saved = []
+        with mock.patch.object(settings, "save", lambda options, *a: saved.append(dict(options))):
+            screen = self.audio_page()
+            screen.items.index = self.line(screen, "Mute")
+            self.key(pygame.K_RETURN)
+        self.assertTrue(self.app.audio.muted)
+        self.assertTrue(saved[-1]["muted"])
+        from game import audio
+        self.assertTrue(audio.Audio(dict(self.app.options), self.temp).muted)
+
+    def test_opening_song_choices(self):
+        from game import audio
         folder = os.path.join(self.temp, "music")
         os.makedirs(folder)
-        for name in ("a.wav", "b.wav", "c.wav"):
+        for name in ("Ready 4 War.wav", "b.wav"):
             wav(os.path.join(folder, name), 0.5)
-        sound = self.app.audio
-        sound.folder = folder
-        sound.stop()
-        sound.rescan()
-        sound.play("a.wav")
-        screen = menus.SettingsScreen(self.app, category="AUDIO")
-        self.app.go(screen)
-        labels = [item.text() for item in screen.items.items]
-        skip = labels.index("Skip track  >>")
-        back = labels.index("<<  Previous track")
-        for index, expected in ((skip, "b.wav"), (skip, "c.wav"), (back, "b.wav"),
-                                (back, "a.wav")):
-            screen.items.index = index
-            self.key(pygame.K_RETURN)
-            self.assertEqual(sound.current, expected)
-        self.app.options["shuffle"] = True  # Previous still retraces the order
-        played = []
+        self.app.audio.folder = folder
+        self.assertEqual(settings.defaults()["opening_track"], "Ready 4 War.mp3")
+        self.app.options["opening_track"] = "Ready 4 War.wav"
+        screen = self.audio_page()
+        screen.items.index = self.line(screen, "Opening song")
+        self.assertIn("Ready 4 War", screen.items.items[screen.items.index].text())
+        seen = []
         for _ in range(3):
-            screen.items.index = skip
-            self.key(pygame.K_RETURN)
-            played.append(sound.current)
-        screen.items.index = back
-        self.key(pygame.K_RETURN)
-        self.assertEqual(sound.current, played[-2])
+            self.key(pygame.K_RIGHT)
+            seen.append(self.app.options["opening_track"])
+        self.assertEqual(seen, ["", "b.wav", "Ready 4 War.wav"])  # NONE, then A-Z
+        self.key(pygame.K_RIGHT)
+        self.assertIn("NONE", screen.items.items[screen.items.index].text())
+        options = dict(self.app.options, opening_track="b.wav", shuffle=True)
+        self.assertEqual(audio.Audio(options, folder).current, "b.wav")
+        options["opening_track"] = ""
+        options["shuffle"] = False
+        self.assertEqual(audio.Audio(options, folder).current, "b.wav")  # none: A-Z order
+
+    def test_round_time_shows_seconds(self):
+        screen = menus.SettingsScreen(self.app, category="MATCH RULES")
+        labels = [item.text() for item in screen.items.items]
+        self.assertIn("Round time:  < 99s >", labels)
+
+    def test_music_bar_on_menus_but_not_in_fights(self):
+        from game import fight
+        self.app.go(menus.MainMenu(self.app))
         self.app.frame()
+        self.assertEqual(set(self.app.music_buttons), {"mute", "previous", "next"})
+        rect = self.app.music_buttons["mute"]
+        view = self.app.viewport()
+        at = (view.x + rect.centerx * view.w / C.WIDTH, view.y + rect.centery * view.h / C.HEIGHT)
+        self.app.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=at, button=1))
+        self.assertTrue(self.app.audio.muted)
+        self.app.go(fight.PracticeFight(self.app, 0))
+        self.app.frame()
+        self.assertEqual(self.app.music_buttons, {})
 
-    def test_opening_track_always_plays_first(self):
-        from game import audio
-        folder = os.path.join(self.temp, "music2")
-        os.makedirs(folder)
-        for name in ("a.wav", "b.wav", "z.wav"):
-            wav(os.path.join(folder, name), 0.5)
-        options = settings.defaults()
-        options["opening_track"] = "z.wav"
-        for shuffle in (False, True):
-            options["shuffle"] = shuffle
-            self.assertEqual(audio.Audio(options, folder).current, "z.wav")
-        options["opening_track"], options["shuffle"] = "gone.wav", False  # deleted file: normal order
-        self.assertEqual(audio.Audio(options, folder).current, "a.wav")
+    def test_going_back_slides_left(self):
+        menu = menus.MainMenu(self.app)
+        self.app.go(menu)
+        self.app.frame()
+        menu.items.items[3].action()  # SETTINGS
+        self.app.frame()
+        self.key(pygame.K_ESCAPE)
+        back = self.app.scene.reel
+        self.assertEqual(back.direction, -1)
+        self.app.frame()
+        self.assertTrue(0 < back.progress < 1)
 
-    def test_enter_on_track_line_sets_the_opening_track(self):
-        self.app.audio.current = "song.mp3"
-        screen = menus.SettingsScreen(self.app, category="AUDIO")
+    def test_long_pages_are_a_slot_wheel(self):
+        screen = menus.ControlsScreen(self.app)
         self.app.go(screen)
-        screen.items.index = next(i for i, item in enumerate(screen.items.items)
-                                  if item.text().startswith("Track"))
-        self.key(pygame.K_RETURN)
-        self.assertEqual(self.app.options["opening_track"], "song.mp3")
-        self.key(pygame.K_RETURN)
-        self.assertEqual(self.app.options["opening_track"], "")
-
-    def test_buttons_say_when_there_is_nothing_to_play(self):
-        self.app.audio.folder = os.path.join(self.temp, "empty")
-        screen = menus.SettingsScreen(self.app, category="AUDIO")
-        self.app.go(screen)
-        screen.change_track(1)
-        self.assertEqual(self.app.message[0], "No music added yet")
+        wheel = screen.items
+        self.assertTrue(wheel.spinning)
+        self.key(pygame.K_DOWN)
+        self.key(pygame.K_DOWN)
+        for _ in range(40):
+            self.app.frame()
+        self.assertAlmostEqual(wheel.scroll, 2, places=2)
+        middle, big, solid = wheel.place(2)
+        far, small, faint = wheel.place(5)
+        self.assertEqual((big, solid), (1, 255))
+        self.assertLess(small, big)
+        self.assertLess(faint, solid)
+        self.assertFalse(wheel.visible(9))  # too far round the wheel to show
+        short = menus.MainMenu(self.app).items
+        self.assertFalse(short.spinning)  # six or fewer: a plain list
 
 
 class MenuTests(Base):
@@ -640,24 +677,27 @@ class ColorTests(Base):
         self.assertEqual(colors.clean("ff8800"), "#FF8800")
         self.assertEqual(colors.clean("nope"), "")
 
-    def test_click_a_swatch(self):
+    def test_run_through_the_ready_made_colours(self):
+        from game import colors as palette
         screen = self.screen()
-        name, rgb, rect = screen.swatches[4]
-        view = self.app.viewport()
-        at = (view.x + rect.centerx * view.w / C.WIDTH, view.y + rect.centery * view.h / C.HEIGHT)
-        self.app.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=at, button=1))
-        self.assertEqual(self.app.options["fighter_color"], "#{:02X}{:02X}{:02X}".format(*rgb))
+        screen.items.index = 0  # Colour
+        self.key(pygame.K_RIGHT)
+        first = self.app.options["fighter_color"]
+        self.key(pygame.K_RIGHT)
+        self.assertEqual(self.app.options["fighter_color"], palette.to_hex(palette.PRESETS[2][1]))
+        self.assertNotEqual(first, self.app.options["fighter_color"])
+        self.assertIn("GOLD", screen.items.items[0].text())
         self.app.frame()
 
     def test_type_a_hex_code_and_a_number(self):
         screen = self.screen()
-        screen.items.index = 3  # Hex
+        screen.items.index = 4  # Hex
         self.key(pygame.K_RETURN)
         for char in "#00ff7f":
             self.key(pygame.key.key_code(char) if char != "#" else pygame.K_3, char)
         self.key(pygame.K_RETURN)
         self.assertEqual(self.app.options["fighter_color"], "#00FF7F")
-        screen.items.index = 0  # Red: type 200
+        screen.items.index = 1  # Red: type 200
         self.key(pygame.K_RETURN)
         for char in "200":
             self.key(pygame.key.key_code(char), char)
@@ -666,14 +706,14 @@ class ColorTests(Base):
         self.key(pygame.K_LEFT)  # 5 less red
         self.assertEqual(self.app.options["fighter_color"], "#C3FF7F")
         screen.draw(self.app.canvas)
-        screen.items.index = 4  # back to the usual colour
+        screen.items.index = 5  # back to the usual colour
         self.key(pygame.K_RETURN)
         self.assertEqual(self.app.options["fighter_color"], "")
 
     def test_bad_hex_is_refused(self):
         screen = self.screen()
         self.app.options["fighter_color"] = "#112233"
-        screen.items.index = 3
+        screen.items.index = 4
         self.key(pygame.K_RETURN)
         for char in "12":
             self.key(pygame.key.key_code(char), char)

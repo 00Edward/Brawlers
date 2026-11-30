@@ -5,23 +5,24 @@
 ## Settings
 
 Open **SETTINGS** from the main menu, or press **Esc** during a fight and choose
-**Settings**. Settings are grouped into **DISPLAY**, **AUDIO**, **MATCH RULES**
-and **CONTROLS**; Esc goes back up a level. Changes are saved straight away to
+**Settings**. Settings are grouped into **DISPLAY**, **AUDIO**, **MATCH RULES**,
+**CONTROLS** and **FIGHTER COLOUR**, all shown on the main menu screen itself;
+Esc goes back up a level. Long pages turn like a slot wheel: the chosen line is
+in the middle and the others shrink and fade above and below it. Changes are saved straight away to
 `settings.json` in the game folder. Delete that file to go back to the defaults.
 
 | Setting | Choices |
 |---|---|
 | **Display:** Full screen | On / off (also F11) |
 | **Audio:** Music | On / off |
-| Mute music for now | Silences the music until you unmute (also F6, or the speaker icon) |
+| Mute | Yes / no. Remembered the next time the game opens (also F6, or a speaker button) |
 | Music volume | 0% to 100% |
 | Gameplay volume | 0% to 100%; sound effects and voice lines |
 | Shuffle music | On / off |
-| Track | The track playing. Left/Right change it. Enter makes it the opening track (see below). |
-| Previous track / Skip track | Move through your music |
-| Add music files... / Open music folder | See [Your music](#your-music) |
+| Opening song | The song that always plays first when the game opens: Ready 4 War by default, NONE, or any of your songs |
+| Add music files... | See [Your music](#your-music) |
 | **Match Rules:** Rounds to win | 1, 2 or 3 |
-| Round time | 60, 99 or no limit |
+| Round time | 60s, 99s or no limit |
 | **Controls** | See [Key bindings](#key-bindings) |
 | **Fighter colour** | See [Fighter colour](#fighter-colour) |
 
@@ -31,11 +32,12 @@ Round settings changed mid-fight apply from the next match.
 
 **Settings > Fighter colour** sets the colour of your fighter:
 
-- click one of the 16 ready-made colours,
+- run through the 16 ready-made colours on the **Colour** line with Left/Right,
 - or change **Red**, **Green** and **Blue** with Left/Right (5 at a time), or
   press Enter on one of them and type a number from 0 to 255,
 - or press Enter on **Hex** and type a code such as `FF8800`.
 
+The fighter on the left of the main menu shows the colour as you change it.
 **Use the usual colour** goes back to the default (black). Your colour shows in
 the Dojo, on the main menu, and to everyone in LAN games; fighters who have not
 chosen one keep the usual black, white, gold or blue for their place.
@@ -45,18 +47,20 @@ chosen one keep the usual black, white, gold or blue for their place.
 The game ships without music. To add some:
 
 - **Settings > Audio > Add music files...** and choose files, or
-- **Settings > Audio > Open music folder** and copy files into it, or
+- copy files into the `music` folder inside the game folder, or
 - in windowed mode (F11), drag music files onto the game window.
 
 MP3, OGG, WAV and FLAC all work. Music starts by itself when the game opens and
-plays the tracks in turn (or shuffled). **F8** (or F5) or **Skip track** moves on;
-**F7** or **Previous track** goes back, even when shuffled. **F6** mutes and
-unmutes, as does the speaker icon on the title page and loading screens. The
-keyboard's own media keys work too.
+plays the tracks in turn (or shuffled).
 
-**Opening track:** play the track you want, then press **Enter** (or click) on
-the **Track** line in Settings > Audio. It shows `(opens game)` and from then on always
-plays first when the game starts. Press it again to clear the choice.
+The top left of every screen except the fight shows what is playing, with three
+buttons and their keys: **mute** (F6), **previous track** (F7) and **next track**
+(F8; F5 works too). Click them or press the keys; the keyboard's own media keys
+work as well. Mute is remembered between games.
+
+**Opening song:** Settings > Audio > Opening song picks the song that always
+plays first when the game opens: **Ready 4 War** by default, **NONE** for the
+usual order, or any of your songs.
 
 Your music stays on your PC; it is not uploaded to GitHub.
 
@@ -76,8 +80,8 @@ used once before any repeats.
 
 ## Key bindings
 
-**Settings > Controls** lists every action and its key. Click a key, or select
-it and press Enter, then press the new key. If that key was already in use, the
+**Settings > Controls** lists every action and its key. Select one (or click
+it) and press Enter, then press the new key. If that key was already in use, the
 two swap. **Esc** cancels; **Restore default keys** puts everything back.
 Esc, F5 to F8 and F11 cannot be assigned. The defaults are A/D move, Space
 jump, W up, S duck, Left Shift sprint, P punch, K kick, Left Alt block,

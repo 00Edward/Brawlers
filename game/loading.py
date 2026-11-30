@@ -61,6 +61,8 @@ def draw(surface, backdrop, level, mode, progress, alpha=255, hint=""):
 class LoadingScene(Scene):
     """Shown before Practice. start(backdrop) returns the fight scene."""
 
+    music_bar = False  # a game screen: no now playing line
+
     def __init__(self, app, level, mode, start, backdrop=None):
         super().__init__(app)
         self.level, self.mode, self.start = level, mode, start

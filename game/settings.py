@@ -43,7 +43,8 @@ DEFAULTS = {
     "rounds_to_win": 2,     # 1-3
     "round_seconds": 99,    # 0 (no limit), 60 or 99
     "last_ip": "",
-    "opening_track": "",
+    "opening_track": "Ready 4 War.mp3",  # plays first when the game opens; "" for none
+    "muted": False,
     "fighter_color": "",  # "#RRGGBB" for your fighter, or "" for the usual black  # music file that always plays first when the game opens
     "practice_scene": "scene_1",  # dialogue played before Practice; "" for none
     "keys": DEFAULT_KEYS,
@@ -69,7 +70,7 @@ def load(path=C.SETTINGS_FILE):
         logging.warning("Could not read settings; using defaults", exc_info=True)
         return data
 
-    for key in ("fullscreen", "music_on", "shuffle"):
+    for key in ("fullscreen", "music_on", "shuffle", "muted"):
         if isinstance(saved.get(key), bool):
             data[key] = saved[key]
     ranges = {"music_volume": range(11), "sfx_volume": range(11),

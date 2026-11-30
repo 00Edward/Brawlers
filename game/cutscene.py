@@ -68,6 +68,7 @@ def draw_bolt(surface, frame):
 
 
 class DialogueScene(Scene):
+    music_bar = False  # a game screen: no now playing line
     def __init__(self, app, scene, done):
         super().__init__(app)
         self.scene = scene

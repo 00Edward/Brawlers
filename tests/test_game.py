@@ -1020,8 +1020,7 @@ class Screens(unittest.TestCase):
         self.assertNotIn("LOCAL VERSUS", labels)
         screen = menus.ControlsScreen(app)
         app.go(screen)
-        self.key(app, pygame.K_RIGHT)
-        self.assertEqual(screen.player, 0)
+        self.assertFalse(any(item.text().startswith("P2") for item in screen.items.items))
         scene = fight.LocalFight(app, 0)
         app.go(scene)
         codes = {pygame.K_j, pygame.K_LEFT, pygame.K_COMMA}
@@ -1033,10 +1032,19 @@ class Screens(unittest.TestCase):
         app = self.make_app()
         screen = menus.ControlsScreen(app)
         app.go(screen)
+        wanted = next(i for i, item in enumerate(screen.items.items)
+                      if item.text().startswith("P2 Punch"))
         view = app.viewport()
-        x, y = screen.cell(settings.ACTIONS.index("punch"), 1).center  # player 2's punch
-        pos = (view.x + x * view.w / C.WIDTH, view.y + y * view.h / C.HEIGHT)
-        app.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=pos, button=1))
+
+        def click():
+            x, y = screen.items.rect(wanted).center
+            pos = (view.x + x * view.w / C.WIDTH, view.y + y * view.h / C.HEIGHT)
+            app.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=pos, button=1))
+        # The wheel: turn it to the line (keyboard), then a click on it picks it.
+        screen.items.index = wanted
+        for _ in range(40):
+            screen.draw(app.canvas)  # the wheel settles
+        click()
         self.assertEqual(screen.waiting, (1, "punch"))
         self.key(app, pygame.K_o, "o")
         self.assertEqual(app.options["keys"][1]["punch"], "o")
