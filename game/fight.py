@@ -209,7 +209,7 @@ class PracticeFight(LocalFight):
     """Practise against a dummy that stands still and comes back when KO'd."""
 
     labels = (C.NAMES[0], "DUMMY")
-    mode = "PRACTICE"
+    mode = "DOJO"
 
     def __init__(self, app, level, backdrop=None):
         FightScene.__init__(self, app, sim.Match(level, practice=True, backdrop=backdrop),
@@ -224,7 +224,7 @@ class PracticeFight(LocalFight):
     def draw(self, surface):
         super().draw(surface)
         if not self.paused and not self.overlay:
-            text.draw(surface, "PRACTICE  -  Esc for menu", (C.WIDTH // 2, C.HEIGHT - 12), 20, CREAM)
+            text.draw(surface, "DOJO  -  Esc for menu", (C.WIDTH // 2, C.HEIGHT - 12), 20, CREAM)
 
 
 class NetworkFight(FightScene):

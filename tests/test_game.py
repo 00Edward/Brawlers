@@ -771,7 +771,8 @@ class Screens(unittest.TestCase):
     def test_every_menu_draws(self):
         app = self.make_app()
         for scene in (menus.MainMenu(app), menus.StageSelect(app, lambda i: None),
-                      menus.SettingsScreen(app), menus.ControlsScreen(app),
+                      menus.SettingsScreen(app), menus.SettingsScreen(app, category="AUDIO"),
+                      menus.SettingsScreen(app, category="MATCH RULES"), menus.ControlsScreen(app),
                       menus.Notice(app, "X"), fight.LocalFight(app, 1),
                       fight.PracticeFight(app, 0), fight.PracticeFight(app, 2),
                       fight.LocalFight(app, 2)):
@@ -853,7 +854,7 @@ class Screens(unittest.TestCase):
 
     def test_both_volumes_can_be_changed(self):
         app = self.make_app()
-        screen = menus.SettingsScreen(app)
+        screen = menus.SettingsScreen(app, category="AUDIO")
         app.go(screen)
         for name, key in (("Music volume", "music_volume"), ("Gameplay volume", "sfx_volume")):
             screen.items.index = next(i for i, item in enumerate(screen.items.items)

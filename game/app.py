@@ -37,7 +37,7 @@ class App:
         self.tapped = set()  # keys that went down this frame
         self.message = ("", 0)
         self.running = True
-        self.scene = menus.MainMenu(self)
+        self.scene = menus.Splash(self)
 
     def open_window(self, fullscreen=None):
         if fullscreen is None:
@@ -103,13 +103,42 @@ class App:
                 settings.save(self.options)
                 self.open_window()
                 return
-            if event.key == pygame.K_F5 and not getattr(self.scene, "busy", False):
-                self.audio.rescan()
-                self.audio.next()
+            if self.music_key(event.key):
                 return
             self.tapped.add(event.key)
         self.audio.handle(event)
         self.scene.handle(event)
+
+    # The keyboard's own media keys (SDL key codes; pygame has no names for them)
+    AUDIO_NEXT, AUDIO_PREV, AUDIO_PLAY, AUDIO_MUTE = 0x40000102, 0x40000103, 0x40000105, 0x40000106
+    MUSIC_KEYS = {
+        pygame.K_F6: "mute", AUDIO_MUTE: "mute", AUDIO_PLAY: "mute",
+        pygame.K_F7: "previous", AUDIO_PREV: "previous",
+        pygame.K_F5: "next", pygame.K_F8: "next", AUDIO_NEXT: "next",
+    }
+
+    def music_key(self, key):
+        """F6 mute/unmute, F7 previous track, F8 (or F5) next track, plus the
+        keyboard's own media keys. True if the key was one of them."""
+        action = self.MUSIC_KEYS.get(key)
+        if not action:
+            return False
+        if getattr(self.scene, "busy", False):  # recording: keep the music out
+            return True
+        sound = self.audio
+        if action == "mute":
+            self.toast("Music muted" if sound.toggle_mute() else "Music on")
+            return True
+        sound.rescan()
+        if not sound.tracks:
+            self.toast("No music added yet")
+        elif not self.options["music_on"]:
+            self.toast("Music is off (Settings > Audio)")
+        else:
+            sound.previous() if action == "previous" else sound.next()
+            if sound.current:
+                self.toast("Now playing: " + os.path.splitext(sound.current)[0][:40])
+        return True
 
     def frame(self):
         self.tapped.clear()

@@ -52,6 +52,8 @@ class Audio:
         self.tracks = []
         self.current = None     # file name of the track that is playing
         self.history = []       # tracks played before this one, for Previous
+        self.muted = False      # music silenced for now (the track keeps going)
+        self.duck = 1.0         # share of the music volume (dialogue scenes lower it)
         self.sounds = {}
         self.voice = None       # the callout being spoken
         self.callouts = {}      # key -> ((path, size, modified), Sound) ready to play
@@ -74,13 +76,27 @@ class Audio:
         """Bring playback in line with the settings."""
         if not self.ok:
             return
-        pygame.mixer.music.set_volume(self.options["music_volume"] / 10)
+        self.music_volume()
         for sound in self.sounds.values():
             sound.set_volume(self.options["sfx_volume"] / 10)
         if not self.options["music_on"]:
             self.stop()
         elif self.current is None:
             self.next()
+
+    def music_volume(self, duck=None):
+        """Set the music's loudness from the settings, the mute button and
+        any ducking. duck=None keeps the current ducking."""
+        if duck is not None:
+            self.duck = duck
+        if self.ok:
+            level = 0.0 if self.muted else self.options["music_volume"] / 10 * self.duck
+            pygame.mixer.music.set_volume(level)
+
+    def toggle_mute(self):
+        self.muted = not self.muted
+        self.music_volume()
+        return self.muted
 
     def stop(self):
         if self.ok:

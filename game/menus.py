@@ -11,12 +11,56 @@ from .levels import LEVELS
 GOLD = (255, 214, 64)
 CREAM = (250, 240, 220)
 DIM = (176, 160, 190)
-RESERVED_KEYS = (pygame.K_ESCAPE, pygame.K_F5, pygame.K_F11)
+# Keys the game keeps for itself: menus, music and full screen.
+RESERVED_KEYS = (pygame.K_ESCAPE, pygame.K_F5, pygame.K_F6, pygame.K_F7, pygame.K_F8,
+                 pygame.K_F11)
 
 def backdrop(surface):
     surface.fill((44, 30, 62))
     for x in range(-C.HEIGHT, C.WIDTH, 48):
         pygame.draw.line(surface, (54, 38, 74), (x, C.HEIGHT), (x + C.HEIGHT, 0), 18)
+
+
+class MuteButton:
+    """A speaker in the corner. While music plays it shows the mute icon (a
+    speaker with a cross); click it to mute, and it turns into the volume icon
+    (a speaker with sound waves) to bring the music back."""
+
+    def __init__(self, app, center=(C.WIDTH - 24, 22)):
+        self.app = app
+        self.rect = pygame.Rect(0, 0, 32, 28)
+        self.rect.center = center
+        self.hover = False
+
+    def handle(self, event):
+        """True if the event was a click on the button."""
+        if event.type in (pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN):
+            pos = self.app.to_canvas(event.pos)
+            self.hover = self.rect.collidepoint(pos)
+            if self.hover and event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                muted = self.app.audio.toggle_mute()
+                self.app.toast("Music muted" if muted else "Music on")
+                return True
+        return False
+
+    def draw(self, surface):
+        rect = self.rect
+        pygame.draw.rect(surface, (30, 16, 32), rect, border_radius=6)
+        if self.hover:
+            pygame.draw.rect(surface, GOLD, rect, 2, border_radius=6)
+        color = GOLD if self.hover else CREAM
+        x, y = rect.x + 6, rect.centery
+        pygame.draw.rect(surface, color, (x, y - 4, 5, 8))
+        pygame.draw.polygon(surface, color, ((x + 4, y - 4), (x + 11, y - 10),
+                                             (x + 11, y + 10), (x + 4, y + 4)))
+        if self.app.audio.muted:  # the volume icon: waves, click to unmute
+            for radius in (5, 9):
+                arc = pygame.Rect(0, 0, radius * 2, radius * 2)
+                arc.center = (x + 12, y)
+                pygame.draw.arc(surface, color, arc, -1.0, 1.0, 2)
+        else:  # the mute icon: a cross, click to mute
+            pygame.draw.line(surface, color, (x + 15, y - 5), (x + 23, y + 5), 3)
+            pygame.draw.line(surface, color, (x + 15, y + 5), (x + 23, y - 5), 3)
 
 
 class Item:
@@ -112,6 +156,39 @@ class Scene:
         """Called when the game moves to another scene."""
 
 
+class Splash(Scene):
+    """The first thing on screen: MONO BRAWL on a plain page, fading in and
+    out, then the main menu. Any key or click skips it."""
+
+    FRAMES = 150
+    FADE = 30
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.frame = 0
+        self.mute = MuteButton(app)
+
+    def update(self):
+        self.frame += 1
+        if self.frame >= self.FRAMES:
+            self.app.go(MainMenu(self.app))
+
+    def handle(self, event):
+        if self.mute.handle(event):
+            return
+        if self.frame > 10 and (event.type == pygame.KEYDOWN
+                                or event.type == pygame.MOUSEBUTTONDOWN and event.button == 1):
+            self.app.go(MainMenu(self.app))
+
+    def draw(self, surface):
+        surface.fill((14, 8, 18))
+        shown = min(self.frame, self.FRAMES - self.frame, self.FADE) / self.FADE
+        words = text.render("MONO BRAWL", 96, GOLD)
+        words.set_alpha(round(255 * max(0.0, shown)))
+        surface.blit(words, words.get_rect(center=(C.WIDTH // 2, C.HEIGHT // 2 - 6)))
+        self.mute.draw(surface)
+
+
 class MainMenu(Scene):
     def __init__(self, app):
         super().__init__(app)
@@ -122,7 +199,7 @@ class MainMenu(Scene):
             screen (with a random backdrop) and the fight."""
             def begin():
                 app.go(loading.LoadingScene(
-                    app, level, "PRACTICE",
+                    app, level, "DOJO",
                     lambda backdrop: fight.PracticeFight(app, level, backdrop)))
             scene = app.scenes.load(app.options["practice_scene"])
             if scene:
@@ -133,14 +210,12 @@ class MainMenu(Scene):
         versus = Item("LOCAL VERSUS", lambda: app.go(StageSelect(
             app, lambda level: app.go(fight.LocalFight(app, level)))))
         self.items = ItemList(app, ([versus] if C.LOCAL_PLAYERS > 1 else []) + [
-            Item("PRACTICE", lambda: app.go(StageSelect(app, practice))),
-            Item("HOST LAN GAME", lambda: app.go(StageSelect(
-                app, lambda level: app.go(lobby.HostLobby(app, level))))),
-            Item("JOIN LAN GAME", lambda: app.go(lobby.JoinScreen(app))),
-            Item("SCENE STUDIO", lambda: app.go(studio.SceneList(app))),
-            Item("SETTINGS", lambda: app.go(SettingsScreen(app))),
+            Item("DOJO", lambda: app.go(StageSelect(app, practice))),
+            Item("LAN  >", lambda: app.go(lobby.LanMenu(app))),
+            Item("STUDIO  >", lambda: app.go(studio.StudioMenu(app))),
+            Item("SETTINGS  >", lambda: app.go(SettingsScreen(app))),
             Item("QUIT", app.quit),
-        ], top=150, spacing=28, width=260)
+        ], top=160, spacing=30, width=260)
         self.frame = 0
 
     def update(self):
@@ -159,9 +234,33 @@ class MainMenu(Scene):
         text.draw(surface, "MONO BRAWL", (C.WIDTH // 2, 74), 84, GOLD)
         self.items.draw(surface)
         track = self.app.audio.current
-        hint = f"Now playing: {track[:44]}  (F5 next)" if track else \
-            "Add your own music in Settings"
+        hint = f"Now playing: {track[:40]}   F6 mute  F7 prev  F8 next" if track else \
+            "Add your own music in Settings > Audio"
         text.draw(surface, hint, (C.WIDTH // 2, C.HEIGHT - 14), 18, DIM)
+
+
+class MenuPage(Scene):
+    """A titled list of choices that opens other pages. Esc goes back."""
+
+    def __init__(self, app, title, items, back, hint=""):
+        super().__init__(app)
+        self.title, self.back, self.hint = title, back, hint
+        items = items + [Item("BACK", back)]
+        self.items = ItemList(app, items, top=150, spacing=32, width=300)
+
+    def handle(self, event):
+        if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+            self.back()
+        else:
+            self.items.handle(event)
+
+    def draw(self, surface):
+        backdrop(surface)
+        text.draw(surface, "MONO BRAWL", (C.WIDTH // 2, 40), 34, DIM)
+        text.draw(surface, self.title, (C.WIDTH // 2, 88), 58, GOLD)
+        self.items.draw(surface)
+        if self.hint:
+            text.draw(surface, self.hint, (C.WIDTH // 2, C.HEIGHT - 16), 18, DIM)
 
 
 class StageSelect(Scene):
@@ -217,12 +316,16 @@ class StageSelect(Scene):
 
 class SettingsScreen(Scene):
     """Used from the main menu and on top of a running fight. show(scene)
-    switches screens; leave() is given when there is a fight to go back to."""
+    switches screens; leave() is given when there is a fight to go back to.
+    Without a category it lists the categories; with one, that page."""
 
-    def __init__(self, app, show=None, leave=None):
+    CATEGORIES = ("DISPLAY", "AUDIO", "MATCH RULES")
+
+    def __init__(self, app, show=None, leave=None, category=None):
         super().__init__(app)
         self.show = show or app.go
         self.leave = leave
+        self.category = category
         self.picker = FilePicker(app)
         o = app.options
 
@@ -238,23 +341,41 @@ class SettingsScreen(Scene):
             return Item(lambda: f"{label}:  < {names[values.index(o[key])]} >",
                         adjust=lambda d: self.set(key, values[(values.index(o[key]) + d) % len(values)]))
 
-        self.items = ItemList(app, [
-            flag("Full screen", "fullscreen"),
-            flag("Music", "music_on"),
-            level("Music volume", "music_volume"),
-            level("Gameplay volume", "sfx_volume"),
-            flag("Shuffle music", "shuffle"),
-            Item(self.track_label, self.toggle_opening, adjust=self.change_track),
-            Item("<<  Previous track", lambda: self.change_track(-1)),
-            Item("Skip track  >>", lambda: self.change_track(1)),
-            Item("Add music files...", self.pick_files),
-            Item("Open music folder", self.open_folder),
-            cycle("Rounds to win", "rounds_to_win", (1, 2, 3), ("1", "2", "3")),
-            cycle("Round time", "round_seconds", (0, 60, 99), ("NO LIMIT", "60", "99")),
-            Item("Controls (view and change)",
-                 lambda: self.show(ControlsScreen(app, self.show, self.leave))),
-            Item("Back", self.back),
-        ], top=52, spacing=20, size=21)
+        def page(name):
+            return lambda: self.show(SettingsScreen(app, self.show, self.leave, name))
+
+        if category is None:
+            items = [Item(f"{name}  >", page(name)) for name in self.CATEGORIES]
+            items.append(Item("CONTROLS  >",
+                              lambda: self.show(ControlsScreen(app, self.show, self.leave))))
+            self.items = ItemList(app, items + [Item("BACK", self.back)],
+                                  top=130, spacing=32, width=300)
+            return
+        items = {
+            "DISPLAY": [flag("Full screen", "fullscreen")],
+            "AUDIO": [
+                flag("Music", "music_on"),
+                Item(lambda: f"Mute music for now:  {'YES' if app.audio.muted else 'NO'}",
+                     self.toggle_mute, adjust=lambda _: self.toggle_mute()),
+                level("Music volume", "music_volume"),
+                level("Gameplay volume", "sfx_volume"),
+                flag("Shuffle music", "shuffle"),
+                Item(self.track_label, self.toggle_opening, adjust=self.change_track),
+                Item("<<  Previous track", lambda: self.change_track(-1)),
+                Item("Skip track  >>", lambda: self.change_track(1)),
+                Item("Add music files...", self.pick_files),
+                Item("Open music folder", self.open_folder),
+            ],
+            "MATCH RULES": [
+                cycle("Rounds to win", "rounds_to_win", (1, 2, 3), ("1", "2", "3")),
+                cycle("Round time", "round_seconds", (0, 60, 99), ("NO LIMIT", "60", "99")),
+            ],
+        }[category]
+        self.items = ItemList(app, items + [Item("Back", self.back)],
+                              top=74, spacing=24, size=23)
+
+    def toggle_mute(self):
+        self.app.audio.toggle_mute()
 
     def set(self, key, value):
         self.app.options[key] = value
@@ -318,7 +439,9 @@ class SettingsScreen(Scene):
             self.app.toast(f"Put music in: {C.MUSIC_DIR}")
 
     def back(self):
-        if self.leave:
+        if self.category:
+            self.show(SettingsScreen(self.app, self.show, self.leave))
+        elif self.leave:
             self.leave()
         else:
             self.app.go(MainMenu(self.app))
@@ -336,12 +459,18 @@ class SettingsScreen(Scene):
 
     def draw(self, surface):
         backdrop(surface)
-        text.draw(surface, "SETTINGS", (C.WIDTH // 2, 22), 38, GOLD)
+        title = "SETTINGS" if not self.category else f"SETTINGS  >  {self.category}"
+        text.draw(surface, title, (C.WIDTH // 2, 30), 38, GOLD)
         self.items.draw(surface)
-        hint = "Choose your music in the file window..." if self.picker.busy else \
-            f"{len(self.app.audio.tracks)} track(s). In a window you can also drag music files onto the game."
-        if self.leave and not self.picker.busy:
-            hint = "Esc returns to the game. Round rules apply from the next match."
+        hints = {
+            None: "Esc returns to the game." if self.leave else "Pick a category.",
+            "DISPLAY": "F11 also switches full screen.",
+            "AUDIO": f"{len(self.app.audio.tracks)} track(s).  F6 mute, F7 previous, "
+                     "F8 next.  Enter on Track: it opens the game.",
+            "MATCH RULES": "Changes apply from the next match.",
+        }
+        hint = "Choose your music in the file window..." if self.picker.busy \
+            else hints[self.category]
         text.draw(surface, hint, (C.WIDTH // 2, C.HEIGHT - 12), 18, DIM)
 
 

@@ -98,6 +98,26 @@ class ButtonScreen(Scene):
                 text.draw(surface, label, button.rect.center, size, GOLD if active else CREAM)
 
 
+class StudioMenu(Scene):
+    """STUDIO: the Scenes tab (dialogue before the Dojo) and the Actions tab
+    (voice lines for move pop-ups)."""
+
+    def __init__(self, app):
+        super().__init__(app)
+        from .menus import Item, MenuPage
+        self.page = MenuPage(app, "STUDIO", [
+            Item("SCENES", lambda: app.go(SceneList(app))),
+            Item("ACTIONS", lambda: app.go(CalloutEditor(app))),
+        ], lambda: app.go(MainMenu(app)),
+            hint="Scenes: dialogue before the Dojo.  Actions: lines for move pop-ups.")
+
+    def handle(self, event):
+        self.page.handle(event)
+
+    def draw(self, surface):
+        self.page.draw(surface)
+
+
 class SceneList(ButtonScreen):
     PAGE = 6
 
@@ -116,7 +136,7 @@ class SceneList(ButtonScreen):
 
     def label(self, scene):
         voiced = sum(scene.clip(s) is not None for s in (0, 1))
-        mark = "  -  PLAYS BEFORE PRACTICE" if scene.id == self.app.options["practice_scene"] else ""
+        mark = "  -  PLAYS BEFORE DOJO" if scene.id == self.app.options["practice_scene"] else ""
         return f"{scene.name}   ({voiced}/2 lines){mark}"
 
     def build(self):
@@ -127,7 +147,7 @@ class SceneList(ButtonScreen):
             self.rows.append([Button((200, 250, 116, 24), "< Page", lambda: self.turn(-1)),
                               Button((324, 250, 116, 24), "Page >", lambda: self.turn(1))])
         self.rows.append([Button((80, 280, 236, 24), "+ New scene", self.new),
-                          Button((324, 280, 236, 24), "Callout voices", self.callouts)])
+                          Button((324, 280, 236, 24), "Actions  >", self.callouts)])
         self.rows.append([Button((200, 308, 240, 24), "Back", self.back)])
 
     def turn(self, step):
@@ -150,11 +170,11 @@ class SceneList(ButtonScreen):
         self.app.go(CalloutEditor(self.app))
 
     def back(self):
-        self.app.go(MainMenu(self.app))
+        self.app.go(StudioMenu(self.app))
 
     def draw(self, surface):
         backdrop(surface)
-        text.draw(surface, "SCENE STUDIO", (C.WIDTH // 2, 32), 46, GOLD)
+        text.draw(surface, "STUDIO  >  SCENES", (C.WIDTH // 2, 32), 46, GOLD)
         self.draw_buttons(surface)
         if not self.scenes:
             text.draw(surface, "No scenes yet.", (C.WIDTH // 2, 150), 26, DIM)
@@ -421,7 +441,7 @@ class SceneEditor(RecordingScreen):
         return SceneEditor(self.app, self.scene, self.opener)
 
     def build(self):
-        chosen = lambda: "Plays before Practice: " + \
+        chosen = lambda: "Plays before Dojo: " + \
             ("YES" if self.app.options["practice_scene"] == self.scene.id else "NO")
         delete = lambda: "Press again to delete" if self.is_confirming("scene") else "Delete scene"
         self.rows = self.voice_rows() + [
@@ -512,10 +532,10 @@ class CalloutEditor(RecordingScreen):
         return CalloutEditor(self.app, self.opener)
 
     def back(self):
-        self.app.go(SceneList(self.app))
+        self.app.go(StudioMenu(self.app))
 
     def draw(self, surface):
-        self.draw_slots(surface, "CALLOUT VOICES",
+        self.draw_slots(surface, "STUDIO  >  ACTIONS",
                         f"Said when the pop-up appears. Under {self.LIMIT:g} seconds each.")
         text.draw(surface, "A gravity hit: leap from a platform and strike someone lower.",
                   (C.WIDTH // 2, 300), 20, CREAM)

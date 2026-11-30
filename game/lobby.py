@@ -7,7 +7,8 @@ import pygame
 
 from . import config as C, net, settings, sim, text
 from .fight import ClientFight, HostFight
-from .menus import CREAM, DIM, GOLD, Item, ItemList, MainMenu, Notice, Scene, backdrop
+from .menus import (CREAM, DIM, GOLD, Item, ItemList, MainMenu, MenuPage, Notice, Scene,
+                    StageSelect, backdrop)
 
 
 class HostLobby(Scene):
@@ -208,3 +209,27 @@ class JoinScreen(Scene):
         text.draw(surface, self.status, (C.WIDTH // 2, 320), 22, CREAM)
         text.draw(surface, "Type the host's IP and press Enter. Esc to go back.",
                   (C.WIDTH // 2, C.HEIGHT - 14), 20, DIM)
+
+
+class LanMenu(MenuPage):
+    """LAN: join someone's room, or host one."""
+
+    def __init__(self, app):
+        super().__init__(app, "LAN", [
+            Item("JOIN", lambda: app.go(JoinScreen(app))),
+            Item("HOST  >", lambda: app.go(HostMenu(app))),
+        ], lambda: app.go(MainMenu(app)),
+            hint="Both PCs must be on the same home network.")
+
+
+class HostMenu(MenuPage):
+    """LAN > HOST: a free-for-all Spar or a Match with rounds."""
+
+    def __init__(self, app):
+        super().__init__(app, "HOST", [
+            Item("SPAR", lambda: app.go(StageSelect(
+                app, lambda level: app.go(HostLobby(app, level))))),
+            Item("MATCH", lambda: app.go(StageSelect(
+                app, lambda level: app.go(HostLobby(app, level))))),
+        ], lambda: app.go(LanMenu(app)),
+            hint="Spar: no rounds, knockouts are counted.  Match: rounds and a winner.")

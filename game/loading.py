@@ -9,7 +9,7 @@ import pygame
 
 from . import backdrops, config as C, text
 from .levels import LEVELS
-from .menus import CREAM, DIM, GOLD, MainMenu, Scene, backdrop as plain_backdrop
+from .menus import CREAM, DIM, GOLD, MainMenu, MuteButton, Scene, backdrop as plain_backdrop
 
 INK = (30, 16, 32)
 LOADING_FRAMES = 110  # the Practice loading screen
@@ -67,6 +67,7 @@ class LoadingScene(Scene):
         self.backdrop = backdrop or backdrops.pick()
         self.frame = 0
         self.done = False
+        self.mute = MuteButton(app)
 
     def update(self):
         if self.frame == 0:
@@ -76,6 +77,8 @@ class LoadingScene(Scene):
             self.finish()
 
     def handle(self, event):
+        if self.mute.handle(event):
+            return
         if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
             self.done = True
             self.app.go(MainMenu(self.app))
@@ -94,3 +97,4 @@ class LoadingScene(Scene):
         progress = self.frame / (LOADING_FRAMES - 1)
         draw(surface, self.backdrop, self.level, self.mode, progress,
              hint="Enter to skip" if self.frame >= SKIP_AFTER else "")
+        self.mute.draw(surface)

@@ -170,7 +170,7 @@ class CutsceneTests(Base):
     def go_to_practice(self):
         menu = menus.MainMenu(self.app)
         self.app.go(menu)
-        next(i for i in menu.items.items if i.text() == "PRACTICE").action()
+        next(i for i in menu.items.items if i.text() == "DOJO").action()
         self.key(pygame.K_RETURN)  # pick the stage
 
     def test_practice_shows_the_scene_then_starts(self):
@@ -384,7 +384,7 @@ class MusicButtonTests(Base):
         sound.stop()
         sound.rescan()
         sound.play("a.wav")
-        screen = menus.SettingsScreen(self.app)
+        screen = menus.SettingsScreen(self.app, category="AUDIO")
         self.app.go(screen)
         labels = [item.text() for item in screen.items.items]
         skip = labels.index("Skip track  >>")
@@ -421,9 +421,10 @@ class MusicButtonTests(Base):
 
     def test_enter_on_track_line_sets_the_opening_track(self):
         self.app.audio.current = "song.mp3"
-        screen = menus.SettingsScreen(self.app)
+        screen = menus.SettingsScreen(self.app, category="AUDIO")
         self.app.go(screen)
-        screen.items.index = 5  # Track
+        screen.items.index = next(i for i, item in enumerate(screen.items.items)
+                                  if item.text().startswith("Track"))
         self.key(pygame.K_RETURN)
         self.assertEqual(self.app.options["opening_track"], "song.mp3")
         self.key(pygame.K_RETURN)
@@ -431,7 +432,7 @@ class MusicButtonTests(Base):
 
     def test_buttons_say_when_there_is_nothing_to_play(self):
         self.app.audio.folder = os.path.join(self.temp, "empty")
-        screen = menus.SettingsScreen(self.app)
+        screen = menus.SettingsScreen(self.app, category="AUDIO")
         self.app.go(screen)
         screen.change_track(1)
         self.assertEqual(self.app.message[0], "No music added yet")
@@ -483,7 +484,7 @@ class CalloutTests(Base):
         self.assertIsInstance(self.app.scene, studio.CalloutEditor)
         self.app.frame()
         self.key(pygame.K_ESCAPE)
-        self.assertIsInstance(self.app.scene, studio.SceneList)
+        self.assertIsInstance(self.app.scene, studio.StudioMenu)
 
 
 if __name__ == "__main__":

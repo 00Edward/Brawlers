@@ -78,8 +78,7 @@ class DialogueScene(Scene):
         self.portraits = [portrait(0), portrait(1)]
         self.parts = self.timeline(scene)  # (start, end, speaker, sound, levels)
         self.length = self.parts[-1][1] + TAIL
-        if pygame.mixer.get_init():
-            pygame.mixer.music.set_volume(app.options["music_volume"] / 10 * MUSIC_DUCK)
+        app.audio.music_volume(MUSIC_DUCK)
 
     def timeline(self, scene):
         """Who speaks when. A speaker with no clip still gets a short beat."""
@@ -134,7 +133,8 @@ class DialogueScene(Scene):
     def close(self):
         if self.channel:
             self.channel.stop()
-        self.app.audio.apply()  # music back to its normal volume
+        self.app.audio.music_volume(1.0)  # music back to its normal volume
+        self.app.audio.apply()
 
     def draw(self, surface):
         part = self.current()
