@@ -1191,13 +1191,14 @@ class StageSelect(Scene):
 
 class ColorPage(Scene):
     """A fighter's colour: pick it on the colour square and hue strip, or type
-    it on one line as a hex code (#FF8800) or as red, green, blue (255,136,0)."""
+    it into the HEX bubble (#FF8800) or the RGB bubble (255,136,0)."""
 
     SQUARE = pygame.Rect(286, 74, 150, 150)  # saturation across, brightness down
     STRIP = pygame.Rect(448, 74, 20, 150)    # hue
-    LINE = pygame.Rect(286, 240, 304, 26)    # the typed colour
-    RESET = pygame.Rect(286, 280, 148, 26)
-    BACK = pygame.Rect(442, 280, 148, 26)
+    HEX = pygame.Rect(286, 234, 304, 24)     # type a hex code
+    RGB = pygame.Rect(286, 263, 304, 24)     # type red, green and blue
+    RESET = pygame.Rect(286, 298, 148, 26)
+    BACK = pygame.Rect(442, 298, 148, 26)
 
     def __init__(self, app, player=0, back=None):
         super().__init__(app)
@@ -1206,7 +1207,10 @@ class ColorPage(Scene):
         self.go_back = back or (lambda: app.go(MainMenu(app)))
         self.frame = 0
         self.dragging = None
-        self.typing = None  # the text being typed on the colour line
+        self.typing = None  # "hex" or "rgb" while typing into that bubble
+        self.entry = ""     # the hex digits typed so far
+        self.fields = ["", "", ""]  # red, green and blue typed so far
+        self.field = 0      # which of them is being typed
         self.hsv = self.hsv_of(fighter_color(app, player))
         self.square_hue = None
         self.square = None
@@ -1231,17 +1235,61 @@ class ColorPage(Scene):
         color.hsva = (self.hsv[0] % 360, self.hsv[1], self.hsv[2], 100)
         self.set_rgb((color.r, color.g, color.b), save)
 
-    @staticmethod
-    def read_line(typed):
-        """(r, g, b) from "#FF8800", "FF8800" or "255, 136, 0"; else None."""
-        rgb = colors.parse(typed)
+    def start_typing(self, what):
+        self.typing = what
+        self.entry, self.fields, self.field = "", ["", "", ""], 0
+
+    def finish_typing(self):
+        if self.typing == "hex":
+            rgb = colors.parse(self.entry) if len(self.entry) == 6 else None
+            problem = "Type all six hex digits, like D23C30"
+        else:
+            numbers = [int(f) for f in self.fields if f]
+            rgb = tuple(numbers) if len(numbers) == 3 and max(numbers) <= 255 else None
+            problem = "Type three numbers from 0 to 255"
         if rgb:
-            return rgb
-        import re
-        numbers = re.findall(r"\d+", typed)
-        if len(numbers) == 3 and all(int(n) <= 255 for n in numbers):
-            return tuple(int(n) for n in numbers)
-        return None
+            self.set_rgb(rgb)
+            self.hsv = self.hsv_of(rgb)
+            self.typing = None
+        else:
+            self.app.toast(problem)
+
+    def type_key(self, event):
+        """A key pressed while typing into the HEX or RGB bubble."""
+        key, char = event.key, event.unicode or ""
+        if key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+            self.finish_typing()
+        elif key == pygame.K_ESCAPE:
+            self.typing = None
+        elif self.typing == "hex":
+            if key == pygame.K_BACKSPACE:
+                self.entry = self.entry[:-1]
+            elif char and char in "0123456789abcdefABCDEF" and len(self.entry) < 6:
+                self.entry += char.upper()
+        else:
+            if key == pygame.K_BACKSPACE:
+                if not self.fields[self.field] and self.field > 0:
+                    self.field -= 1
+                self.fields[self.field] = self.fields[self.field][:-1]
+            elif key == pygame.K_LEFT:
+                self.field = max(0, self.field - 1)
+            elif key in (pygame.K_RIGHT, pygame.K_TAB) or char in (",", " "):
+                self.field = min(2, self.field + 1)
+            elif char.isdigit() and len(self.fields[self.field]) < 3:
+                self.fields[self.field] += char
+                if len(self.fields[self.field]) == 3:  # full: on to the next one
+                    self.field = min(2, self.field + 1)
+
+    def bubble_text(self, which):
+        """What a bubble says: the colour, or what is being typed, with gaps."""
+        if which == "hex":
+            if self.typing == "hex":
+                return "#" + self.entry + "_" * (6 - len(self.entry))
+            return colors.to_hex(self.rgb)
+        if self.typing == "rgb":
+            parts = [f + "_" * (3 - len(f)) for f in self.fields]
+            return "(" + ", ".join(parts) + ")"
+        return "({}, {}, {})".format(*self.rgb)
 
     def pick(self, pos):
         x, y = pos
@@ -1262,27 +1310,21 @@ class ColorPage(Scene):
     def handle(self, event):
         if self.typing is not None:
             if event.type == pygame.KEYDOWN:
-                if event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
-                    rgb = self.read_line(self.typing)
-                    if rgb:
-                        self.set_rgb(rgb)
-                        self.hsv = self.hsv_of(rgb)
-                    else:
-                        self.app.toast("Type a hex code like #FF8800, or 255,136,0")
-                    self.typing = None
-                elif event.key == pygame.K_ESCAPE:
-                    self.typing = None
-                elif event.key == pygame.K_BACKSPACE:
-                    self.typing = self.typing[:-1]
-                elif event.unicode and event.unicode in "0123456789abcdefABCDEF#, " \
-                        and len(self.typing) < 15:
-                    self.typing += event.unicode
+                self.type_key(event)
+            elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                pos = self.app.to_canvas(event.pos)
+                if self.HEX.collidepoint(pos) and self.typing != "hex":
+                    self.start_typing("hex")
+                elif self.RGB.collidepoint(pos) and self.typing != "rgb":
+                    self.start_typing("rgb")
             return
         if event.type == pygame.KEYDOWN:
             if event.key == pygame.K_ESCAPE:
                 self.go_back()
             elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
-                self.typing = ""
+                self.start_typing("hex")
+            elif event.key == pygame.K_TAB:
+                self.start_typing("rgb")
             elif event.key in (pygame.K_LEFT, pygame.K_RIGHT):  # nudge the hue
                 self.hsv[0] = (self.hsv[0] + (-6 if event.key == pygame.K_LEFT else 6)) % 360
                 self.set_hsv(save=True)
@@ -1295,8 +1337,10 @@ class ColorPage(Scene):
             elif self.STRIP.collidepoint(pos):
                 self.dragging = "strip"
                 self.pick(pos)
-            elif self.LINE.collidepoint(pos):
-                self.typing = ""
+            elif self.HEX.collidepoint(pos):
+                self.start_typing("hex")
+            elif self.RGB.collidepoint(pos):
+                self.start_typing("rgb")
             elif self.RESET.collidepoint(pos):
                 self.reset()
             elif self.BACK.collidepoint(pos):
@@ -1356,20 +1400,26 @@ class ColorPage(Scene):
         pygame.draw.rect(surface, self.rgb, (486, 80, 98, 98), border_radius=4)
         text.draw(surface, colors.to_hex(self.rgb), (535, 194), 20)
         text.draw(surface, "{},{},{}".format(*self.rgb), (535, 212), 16, DIM)
-        line = self.LINE
-        pygame.draw.rect(surface, (30, 16, 32), line, border_radius=6)
-        if self.typing is not None:
-            pygame.draw.rect(surface, GOLD, line, 2, border_radius=6)
-            words = "Hex or R,G,B:  " + self.typing + "_"
-        else:
-            words = f"Hex or R,G,B:  {colors.to_hex(self.rgb)}   (click to type)"
-        text.draw(surface, words, (line.x + 10, line.centery), 20,
-                  GOLD if self.typing is not None else CREAM, anchor="midleft")
+        for which, rect in (("hex", self.HEX), ("rgb", self.RGB)):
+            typing = self.typing == which
+            pygame.draw.rect(surface, (30, 16, 32), rect, border_radius=rect.h // 2)
+            if typing:
+                pygame.draw.rect(surface, GOLD, rect, 2, border_radius=rect.h // 2)
+            text.draw(surface, which.upper(), (rect.x + 14, rect.centery), 20, DIM, anchor="midleft")
+            text.draw(surface, self.bubble_text(which), (rect.x + 62, rect.centery), 20,
+                      GOLD if typing else CREAM, anchor="midleft")
+            if not typing and self.typing is None:
+                text.draw(surface, "click to type", (rect.right - 14, rect.centery), 16, DIM,
+                          anchor="midright")
         for rect, label in ((self.RESET, "USUAL COLOUR"), (self.BACK, "BACK")):
             pygame.draw.rect(surface, (66, 46, 88), rect, border_radius=6)
             text.draw(surface, label, rect.center, 20)
-        hint = "Type, then Enter. Esc cancels." if self.typing is not None else \
-            "Click or drag on the square and the strip. Left/Right shift the hue. Esc goes back."
+        if self.typing == "rgb":
+            hint = "Type red, green and blue (0-255); comma or Tab moves on. Enter sets it, Esc cancels."
+        elif self.typing == "hex":
+            hint = "Type six hex digits, then Enter. Esc cancels."
+        else:
+            hint = "Click or drag on the square and the strip. Left/Right shift the hue. Esc goes back."
         text.draw(surface, hint, (C.WIDTH // 2, C.HEIGHT - 12), 18, DIM)
 
 

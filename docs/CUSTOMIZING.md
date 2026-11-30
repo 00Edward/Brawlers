@@ -39,8 +39,10 @@ on the main menu (or choose **Settings > Fighter colour**). The colour page has:
 
 - a **colour picker**: click or drag on the square (how strong and how bright)
   and on the strip beside it (which colour); Left/Right shift the colour too,
-- **one line** for typing: a hex code such as `#FF8800`, or red, green, blue
-  such as `255,136,0` (click the line or press Enter, type, then Enter),
+- a **HEX** bubble, shown as `#______` while you type six hex digits (click it
+  or press Enter), and an **RGB** bubble, shown as `(___, ___, ___)` while you
+  type red, green and blue from 0 to 255 (click it or press Tab; a comma or Tab
+  moves to the next number). Enter sets the colour; Esc cancels,
 - **USUAL COLOUR** to go back to the default.
 
 The left box is you (normally black); the right box is fighter 2 (normally

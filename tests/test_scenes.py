@@ -942,20 +942,46 @@ class ColorPageTests(Base):
         self.assertLess(max(g, b), 15)
         self.app.frame()
 
-    def test_one_line_takes_hex_or_rgb(self):
+    def click(self, rect):
+        view = self.app.viewport()
+        at = (view.x + rect.centerx * view.w / C.WIDTH, view.y + rect.centery * view.h / C.HEIGHT)
+        self.app.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=at, button=1))
+
+    def test_separate_hex_and_rgb_bubbles(self):
         page = menus.ColorPage(self.app, 1)
         self.app.go(page)
-        for typed, expected in (("#00ff7f", "#00FF7F"), ("12, 200, 3", "#0CC803")):
-            self.key(pygame.K_RETURN)  # start typing
-            for char in typed:
-                self.key(0, char)
-            self.key(pygame.K_RETURN)
-            self.assertEqual(self.app.options["fighter_color_2"], expected)
+        self.assertEqual(page.bubble_text("hex"), "#FFFFFF")
+        self.assertEqual(page.bubble_text("rgb"), "(255, 255, 255)")
+        # HEX #______
+        self.click(page.HEX)
+        self.assertEqual(page.bubble_text("hex"), "#______")
+        for char in "00ff7":
+            self.key(0, char)
+        self.assertEqual(page.bubble_text("hex"), "#00FF7_")
+        self.key(pygame.K_RETURN)  # only five digits: not yet
+        self.assertEqual(page.typing, "hex")
+        self.key(0, "f")
         self.key(pygame.K_RETURN)
-        for char in "300,1,1":
+        self.assertEqual(self.app.options["fighter_color_2"], "#00FF7F")
+        # RGB (___, ___, ___)
+        self.click(page.RGB)
+        self.assertEqual(page.bubble_text("rgb"), "(___, ___, ___)")
+        for char in "12,200":
+            self.key(0, char)
+        self.assertEqual(page.bubble_text("rgb"), "(12_, 200, ___)")
+        self.key(0, "3")
+        self.key(pygame.K_RETURN)
+        self.assertEqual(self.app.options["fighter_color_2"], "#0CC803")
+        self.click(page.RGB)
+        for char in "300":
+            self.key(0, char)
+        for char in "1,1":
             self.key(0, char)
         self.key(pygame.K_RETURN)  # 300 is too big: nothing changes
         self.assertEqual(self.app.options["fighter_color_2"], "#0CC803")
+        self.key(pygame.K_ESCAPE)  # stop typing
+        self.assertIsNone(page.typing)
+        page.draw(self.app.canvas)
         page.reset()
         self.assertEqual(self.app.options["fighter_color_2"], "")
         self.key(pygame.K_ESCAPE)
