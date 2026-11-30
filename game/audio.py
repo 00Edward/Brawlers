@@ -263,8 +263,33 @@ class Audio:
         if key in _MADE:  # generating them is slow; once per run is enough
             self.sounds = {name: pygame.mixer.Sound(buffer=data) for name, data in _MADE[key].items()}
             return
+        def register(closing):
+            """A cash register: the drawer's clack, then (opening) a cha-ching."""
+            total = int(rate * (0.18 if closing else 0.5))
+            wave = [0.0] * total
+            clack = int(rate * 0.03)
+            for i in range(min(clack, total)):
+                wave[i] += rng.uniform(-1, 1) * 0.5 * (1 - i / clack) ** 2
+            if not closing:
+                for start, pitch in ((0.05, 2093), (0.14, 3136)):
+                    offset = int(rate * start)
+                    for i in range(total - offset):
+                        t = i / rate
+                        bell = math.sin(2 * math.pi * pitch * t) + 0.5 * math.sin(4 * math.pi * pitch * t)
+                        wave[offset + i] += bell * 0.13 * math.exp(-t * 9)
+            else:  # the drawer bumping shut
+                for i in range(total):
+                    t = i / rate
+                    wave[i] += math.sin(2 * math.pi * 90 * t) * 0.35 * math.exp(-t * 30)
+            samples = array.array("h")
+            for value in wave:
+                samples.extend([int(max(-1.0, min(1.0, value)) * 32767)] * channels)
+            return samples.tobytes()
+
         try:
             made = {
+                "register": register(False),
+                "register_close": register(True),
                 "reel": reel(11, 0.46, True),
                 "reel_back": reel(6, 0.22, False),
                 "punch": make(0.09, 500, 200, 0.8, 0.18),

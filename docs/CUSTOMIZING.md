@@ -8,7 +8,8 @@ Open **SETTINGS** from the main menu, or press **Esc** during a fight and choose
 **Settings**. Settings are grouped into **DISPLAY**, **AUDIO**, **MATCH RULES**,
 **CONTROLS** and **FIGHTER COLOUR**, all shown on the main menu screen itself.
 A short category (Display, Match Rules, Fighters) drops its settings down as
-bubbles right under it, pushing the categories below it down. The other
+bubbles right under it, pushing the categories below it down, with a cash
+register's cha-ching (and a clack when it closes). The other
 categories stay in view but darkened and cannot be chosen; only the new bubbles
 and **BACK** can. **Esc** or **BACK** closes the drop-down, and pressing it again
 leaves Settings. Long ones (Audio, Controls) open their own page. **LAN > HOST** works the same way, dropping
@@ -29,20 +30,21 @@ in the middle and the others shrink and fade above and below it. Changes are sav
 | **Match Rules:** Rounds to win | 1, 2 or 3 |
 | Round time | 60s, 99s or no limit |
 | **Controls** | See [Key bindings](#key-bindings) |
-| **Fighters:** CPUs | 1 or 2 CPUs in the Dojo and in the menu's right-hand box |
-| User / CPU 1 / CPU 2 colour | See [Fighter colour](#fighter-colour) |
+| **Fighters:** CPUs | 0 to 3 CPUs in the Dojo and in the menu's right-hand box |
+| User / CPU colours | See [Fighter colour](#fighter-colour) |
 
 Round settings changed mid-fight apply from the next match.
 
 ## Fighter colour
 
-The main menu shows the **USER** (you) in the left box and the **CPU** in the
-right box; with 2 CPUs (Settings > Fighters > CPUs) both spar in the right box.
+The main menu shows the **USER** (you) in the left box and the **CPUs** in the
+right box. The **CPUS** button under that box adds one each press up to 3, then
+goes back to none; with more than one, they spar together in the box.
 Click the small **colour wheel** in the inner top corner of a box (or choose a
 colour under **Settings > Fighters**). The colour page has:
 
-- tabs along the top for **USER**, **CPU 1** and **CPU 2** (Up/Down move
-  between them), and a **CPUs** tab that switches between 1 and 2 CPUs,
+- tabs along the top for the **USER** and each **CPU** (Up/Down move between
+  them),
 
 - a **colour picker**: click or drag on the square (how strong and how bright)
   and on the strip beside it (which colour); Left/Right shift the colour too,
@@ -52,7 +54,7 @@ colour under **Settings > Fighters**). The colour page has:
   moves to the next number). Enter sets the colour; Esc cancels,
 - **USUAL COLOUR** to go back to the default.
 
-The usual colours are black for the user, white for CPU 1 and gold for CPU 2.
+The usual colours are black for the user, then white, gold and blue for CPUs 1 to 3.
 The CPU colours are used for the Dojo's dummies. Your colour shows in
 the Dojo, on the main menu, and to everyone in LAN games; fighters who have not
 chosen one keep the usual black, white, gold or blue for their place.

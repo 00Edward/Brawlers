@@ -1070,7 +1070,7 @@ class Screens(unittest.TestCase):
             for _ in range(5):
                 app.scene.update()
             self.key(app, pygame.K_ESCAPE)
-            self.key(app, pygame.K_DOWN)
+            scene.pause_menu.index = [i.text() for i in scene.pause_menu.items].index("Settings")
             self.key(app, pygame.K_RETURN)
             self.assertIsInstance(scene.overlay, menus.SettingsScreen)
             frozen = scene.match.snapshot()["fighters"]

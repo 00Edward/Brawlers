@@ -13,7 +13,8 @@ CREAM = (250, 240, 220)
 DIM = (176, 160, 190)
 # Keys the game keeps for itself: menus, music and full screen.
 RESERVED_KEYS = (pygame.K_ESCAPE, pygame.K_F5, pygame.K_F6, pygame.K_F7, pygame.K_F8,
-                 pygame.K_F9, pygame.K_F10, pygame.K_F11)
+                 pygame.K_F9, pygame.K_F10, pygame.K_F11, pygame.K_EQUALS, pygame.K_MINUS,
+                 pygame.K_KP_PLUS, pygame.K_KP_MINUS)  # + and - add and remove Dojo CPUs
 
 def backdrop(surface):
     surface.fill((44, 30, 62))
@@ -145,6 +146,7 @@ class ItemList:
 
     WHEEL_AFTER = 6  # more choices than this make a waterfall
     FIT = 160        # height a squeezed list may take
+    DROP_FRAMES = 10  # how long rows take to drop into place
     DEPTH = 180      # how far down the screen the waterfall runs
 
     def __init__(self, app, items, top, spacing=30, size=28, width=380, center=C.WIDTH // 2,
@@ -156,6 +158,7 @@ class ItemList:
         self.index = 0
         self.wheel = wheel
         self.scroll = 0.0  # where the wheel is turned to (eases toward index)
+        self.drop = None   # (start frame, old centre of each line, where new lines come from)
 
     @property
     def spinning(self):
@@ -199,8 +202,33 @@ class ItemList:
             return pygame.Rect(self.center - self.width // 2, round(y - height / 2),
                                self.width, height)
         step = self.step
-        return pygame.Rect(self.center - self.width // 2, round(self.top + i * step - step / 2),
+        y = self.top + i * step
+        if self.drop:  # rows sliding to their new places, like a cash register
+            start, old, origin = self.drop
+            frames = self.app.frame_count - start
+            item = self.items[i]
+            if id(item) in old:
+                t = frames / self.DROP_FRAMES
+                from_y = old[id(item)]
+            else:  # a new bubble drops out from under the line it belongs to
+                order = sum(1 for other in self.items[:i] if id(other) not in old)
+                t = (frames - 2 * order) / self.DROP_FRAMES
+                from_y = origin if origin is not None else y
+            t = max(0.0, min(1.0, t))
+            settle = 1 + 2.4 * (t - 1) ** 3 + 1.4 * (t - 1) ** 2  # a small bounce as it lands
+            y = from_y + (y - from_y) * settle
+            if frames > self.DROP_FRAMES + 2 * len(self.items):
+                self.drop = None
+        return pygame.Rect(self.center - self.width // 2, round(y - step / 2),
                            self.width, max(8, round(step)))
+
+    def positions(self):
+        """Where each line's centre is now."""
+        return {id(item): self.rect(i).centery for i, item in enumerate(self.items)}
+
+    def start_drop(self, old, origin):
+        if not self.spinning:
+            self.drop = (self.app.frame_count, old, origin)
 
     def visible(self, i):
         if not self.spinning:
@@ -523,16 +551,16 @@ def draw_home(surface, app, frame, items, caption, hint=None, reel=None):
     user_box, cpu_box = pygame.Rect(40, 140, 130, 170), pygame.Rect(470, 140, 130, 170)
     cpus = app.options.get("cpus", 1)
     if len(getattr(app, "menu_fighters", None) or []) != 1 + cpus:
-        if cpus == 1:
-            cpu_spots = [ShadowBoxer(cpu_box, -1, seed=2)]
-        else:  # two CPUs share the box, facing each other
-            cpu_spots = [ShadowBoxer(cpu_box, -1, seed=2, spot=cpu_box.right - 36),
-                         ShadowBoxer(cpu_box, 1, seed=3, spot=cpu_box.x + 36)]
+        spots = {0: [], 1: [(-1, None)],
+                 2: [(-1, cpu_box.right - 36), (1, cpu_box.x + 36)],  # facing each other
+                 3: [(-1, cpu_box.right - 30), (1, cpu_box.x + 30), (-1, cpu_box.centerx + 4)]}
+        cpu_spots = [ShadowBoxer(cpu_box, facing, seed=2 + n, spot=spot)
+                     for n, (facing, spot) in enumerate(spots[cpus])]
         app.menu_fighters = [ShadowBoxer(user_box, 1, seed=1)] + cpu_spots
     app.color_wheels = {}
     mouse = app.to_canvas(pygame.mouse.get_pos()) if pygame.mouse.get_focused() else (-1, -1)
     for box, label, corner, owner in ((user_box, "USER", (user_box.right - 14, user_box.top + 14), 0),
-                                      (cpu_box, "CPU" if cpus == 1 else "CPU x2",
+                                      (cpu_box, {0: "NO CPU", 1: "CPU"}.get(cpus, f"CPU x{cpus}"),
                                        (cpu_box.left + 14, cpu_box.top + 14), 1)):
         pygame.draw.rect(surface, (168, 108, 120), box, border_radius=8)
         # The label in the outer corner; the colour wheel in the inner one.
@@ -598,10 +626,25 @@ class MainMenu(Scene):
         self.frame += 1
 
     def handle(self, event):
+        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1 \
+                and self.CPU_BUTTON.collidepoint(self.app.to_canvas(event.pos)):
+            count = cycle_cpus(self.app)
+            self.app.audio.sfx("menu")
+            self.app.toast("No CPUs" if not count else f"{count} CPU{'s' if count > 1 else ''}")
+            return
         self.items.handle(event)
+
+    CPU_BUTTON = pygame.Rect(470, 315, 130, 22)
 
     def draw(self, surface):
         draw_home(surface, self.app, self.frame, self.items, "MAIN MENU", reel=self.reel)
+        button = self.CPU_BUTTON
+        hover = button.collidepoint(self.app.to_canvas(pygame.mouse.get_pos())) \
+            if pygame.mouse.get_focused() else False
+        pygame.draw.rect(surface, (120, 70, 120) if hover else (66, 46, 88), button,
+                         border_radius=button.h // 2)
+        text.draw(surface, f"CPUS  x{self.app.options.get('cpus', 1)}", button.center, 20,
+                  GOLD if hover else CREAM)
 
 
 class HomePage(Scene):
@@ -650,19 +693,23 @@ class HomePage(Scene):
         if self.open == i:
             self.close_drop_down()
             return
+        old = self.items.positions()
         self.open = i
-        self.reel = Reel(self.app, self.depth + 1)  # spins down, with the reel sound
         self.rebuild()
         self.items.index = i + 1  # the first bubble
         self.items.scroll = float(i + 1)
+        self.items.start_drop(old, old.get(id(self.base[i])))
+        self.app.audio.sfx("register")
 
     def close_drop_down(self):
         index = self.open
+        old = self.items.positions()
         self.open = None
-        self.reel = Reel(self.app, self.depth)  # slides back to the left
         self.rebuild()
         self.items.index = index
         self.items.scroll = float(index)
+        self.items.start_drop(old, old.get(id(self.base[index])))  # the drawer shuts
+        self.app.audio.sfx("register_close")
 
     @property
     def open_name(self):
@@ -987,11 +1034,11 @@ class SettingsScreen(HomePage):
             return lambda: self.show(ColorPage(
                 app, player, back=lambda: self.show(SettingsScreen(app, self.show, leave))))
         items = [Item(lambda: f"CPUs:  < {app.options.get('cpus', 1)} >",
-                      lambda: set_cpus(app, 3 - app.options.get("cpus", 1)),
+                      lambda: cycle_cpus(app),
                       adjust=lambda d: set_cpus(app, app.options.get("cpus", 1) + d)),
-                 Item("USER COLOUR  >", colour(0)), Item("CPU 1 COLOUR  >", colour(1))]
-        if app.options.get("cpus", 1) == 2:
-            items.append(Item("CPU 2 COLOUR  >", colour(2)))
+                 Item("USER COLOUR  >", colour(0))]
+        for cpu in range(1, app.options.get("cpus", 1) + 1):
+            items.append(Item(f"CPU {cpu} COLOUR  >", colour(cpu)))
         return items
 
     def section_items(self, category):
@@ -1176,8 +1223,9 @@ class ColorScreen(HomePage):
         self.show(SettingsScreen(self.app, self.show, self.leave))
 
 
-COLOR_KEYS = ("fighter_color", "fighter_color_2", "fighter_color_3")  # USER, CPU 1, CPU 2
-FIGHTER_NAMES = ("USER", "CPU 1", "CPU 2")
+COLOR_KEYS = ("fighter_color", "fighter_color_2", "fighter_color_3", "fighter_color_4")
+FIGHTER_NAMES = ("USER", "CPU 1", "CPU 2", "CPU 3")
+MAX_CPUS = 3
 
 
 def fighter_color(app, player):
@@ -1186,8 +1234,14 @@ def fighter_color(app, player):
 
 
 def set_cpus(app, count):
-    app.options["cpus"] = max(1, min(2, count))
+    app.options["cpus"] = max(0, min(MAX_CPUS, count))
     settings.save(app.options)
+
+
+def cycle_cpus(app):
+    """The CPUS button: one more each press, then back to none after the limit."""
+    set_cpus(app, (app.options.get("cpus", 1) + 1) % (MAX_CPUS + 1))
+    return app.options["cpus"]
 
 
 def _color_wheel(surface, center, radius, hover):
@@ -1291,15 +1345,10 @@ class ColorPage(Scene):
         self.hsv = self.hsv_of(fighter_color(self.app, player))
 
     def tabs(self):
-        """[(player, label, rect)] for the tree at the top: USER, CPU 1 (, CPU 2), CPUs."""
-        count = 1 + self.app.options.get("cpus", 1)
-        rows, x = [], 286
-        for player in range(count):
-            rect = pygame.Rect(x, self.TAB_Y - 9, 72, 18)
-            rows.append((player, FIGHTER_NAMES[player], rect))
-            x += 78
-        rows.append(("cpus", f"CPUs: {count - 1}", pygame.Rect(x, self.TAB_Y - 9, 72, 18)))
-        return rows
+        """[(player, label, rect)]: a tab for the USER and each CPU."""
+        count = 1 + max(1, self.app.options.get("cpus", 1))
+        return [(player, FIGHTER_NAMES[player], pygame.Rect(286 + player * 76, self.TAB_Y - 9, 70, 18))
+                for player in range(count)]
 
     @staticmethod
     def hsv_of(rgb):
@@ -1412,7 +1461,7 @@ class ColorPage(Scene):
             elif event.key == pygame.K_TAB:
                 self.start_typing("rgb")
             elif event.key in (pygame.K_UP, pygame.K_DOWN):  # the next fighter in the tree
-                count = 1 + self.app.options.get("cpus", 1)
+                count = 1 + max(1, self.app.options.get("cpus", 1))
                 self.choose((self.player + (1 if event.key == pygame.K_DOWN else -1)) % count)
             elif event.key in (pygame.K_LEFT, pygame.K_RIGHT):  # nudge the hue
                 self.hsv[0] = (self.hsv[0] + (-6 if event.key == pygame.K_LEFT else 6)) % 360
@@ -1468,7 +1517,6 @@ class ColorPage(Scene):
 
     def draw(self, surface):
         backdrop(surface)
-        text.draw(surface, f"COLOUR  >  {FIGHTER_NAMES[self.player]}", (C.WIDTH // 2, 30), 30, GOLD)
         for player, label, rect in self.tabs():
             chosen = player == self.player
             pygame.draw.rect(surface, (120, 70, 120) if chosen else (66, 46, 88), rect,

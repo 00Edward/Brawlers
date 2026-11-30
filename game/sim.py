@@ -182,6 +182,8 @@ class Match:
         direction is given and someone is there)."""
         me = self.fighters[i]
         others = [f for j, f in enumerate(self.fighters) if j != i]
+        if not others:  # alone in the Dojo
+            return me
         standing = [f for f in others if f.state != "ko"] or others
         if direction:
             ahead = [f for f in standing if (f.x - me.x) * direction > 0]

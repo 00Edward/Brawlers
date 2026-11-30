@@ -221,16 +221,58 @@ class PracticeFight(LocalFight):
 
     mode = "DOJO"
 
+    COLOR_KEYS = ("fighter_color", "fighter_color_2", "fighter_color_3", "fighter_color_4")
+
     def __init__(self, app, level, backdrop=None):
+        FightScene.__init__(self, app, self.make_match(app, level, backdrop),
+                            reveal=backdrop is not None)
+        self.pause_menu = ItemList(app, [
+            Item("Resume", self.resume),
+            Item(lambda: f"CPUs:  < {app.options.get('cpus', 1)} >",
+                 lambda: self.change_cpus(1), adjust=self.change_cpus),
+            Item("Settings", self.open_settings),
+            Item("Leave match", lambda: app.go(MainMenu(app))),
+        ], top=162)
+
+    def make_match(self, app, level, backdrop):
         cpus = app.options.get("cpus", 1)
         match = sim.Match(level, practice=True, backdrop=backdrop, fighters=1 + cpus,
                           dummies=range(1, 1 + cpus))
-        for i, key in enumerate(("fighter_color", "fighter_color_2", "fighter_color_3")[:1 + cpus]):
-            match.colors[i] = app.options.get(key, "")
-        FightScene.__init__(self, app, match, reveal=backdrop is not None)
+        for i in range(1 + cpus):
+            match.colors[i] = app.options.get(self.COLOR_KEYS[i], "")
+        return match
+
+    def change_cpus(self, step):
+        """Add or remove CPUs without leaving the Dojo: you stay where you are."""
+        from .menus import MAX_CPUS, set_cpus
+        before = self.app.options.get("cpus", 1)
+        count = max(0, min(MAX_CPUS, before + step))
+        if count == before:
+            self.app.toast(f"{MAX_CPUS} CPUs at most" if step > 0 else "No CPUs left")
+            return
+        set_cpus(self.app, count)
+        you = self.match.fighters[0]
+        match = self.make_match(self.app, self.match.level, self.match.backdrop)
+        me = match.fighters[0]
+        me.x, me.y, me.facing, me.kos = you.x, you.y, you.facing, you.kos
+        me.on_ground = you.on_ground
+        self.match = match
+        self.view.reset()
+        self.app.audio.sfx("round")
+        self.app.toast("No CPUs" if not count else f"{count} CPU{'s' if count > 1 else ''}")
+
+    def handle(self, event):
+        if event.type == pygame.KEYDOWN and not self.paused and not self.overlay:
+            if event.key in (pygame.K_EQUALS, pygame.K_KP_PLUS):
+                self.change_cpus(1)
+                return
+            if event.key in (pygame.K_MINUS, pygame.K_KP_MINUS):
+                self.change_cpus(-1)
+                return
+        super().handle(event)
 
     def labels(self):
-        return ["YOU", "CPU 1", "CPU 2"][:len(self.match.fighters)]
+        return ["YOU", "CPU 1", "CPU 2", "CPU 3"][:len(self.match.fighters)]
 
     def tick(self):
         if not self.paused:
@@ -241,7 +283,8 @@ class PracticeFight(LocalFight):
     def draw(self, surface):
         super().draw(surface)
         if not self.paused and not self.overlay:
-            text.draw(surface, "DOJO  -  Esc for menu", (C.WIDTH // 2, C.HEIGHT - 12), 20, CREAM)
+            text.draw(surface, "DOJO  -  + / - add or remove CPUs  -  Esc for menu",
+                      (C.WIDTH // 2, C.HEIGHT - 12), 20, CREAM)
 
 
 

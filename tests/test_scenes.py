@@ -1024,8 +1024,10 @@ class CpuTests(Base):
         self.assertEqual((cpu1.facing, cpu2.facing), (-1, 1))  # ...facing each other
         self.assertLess(cpu2.spot, cpu1.spot)
         self.assertNotEqual(user.box, cpu1.box)
-        menus.set_cpus(self.app, 5)                     # two at most for now
-        self.assertEqual(self.app.options["cpus"], 2)
+        menus.set_cpus(self.app, 5)                     # three at most for now
+        self.assertEqual(self.app.options["cpus"], 3)
+        self.app.frame()
+        self.assertEqual(len({b.box.x for b in self.app.menu_fighters[1:]}), 1)  # all in one box
 
     def test_fighters_tree_in_settings(self):
         page = menus.SettingsScreen(self.app)
@@ -1045,16 +1047,80 @@ class CpuTests(Base):
         menus.set_cpus(self.app, 2)
         page = menus.ColorPage(self.app, 0)
         self.app.go(page)
-        self.assertEqual([label for _, label, _ in page.tabs()], ["USER", "CPU 1", "CPU 2", "CPUs: 2"])
+        self.assertEqual([label for _, label, _ in page.tabs()], ["USER", "CPU 1", "CPU 2"])
         self.key(pygame.K_DOWN)
         self.key(pygame.K_DOWN)
         self.assertEqual((page.player, page.key), (2, "fighter_color_3"))
-        rect = [r for who, _, r in page.tabs() if who == "cpus"][0]
+        rect = page.tabs()[1][2]
         view = self.app.viewport()
         at = (view.x + rect.centerx * view.w / C.WIDTH, view.y + rect.centery * view.h / C.HEIGHT)
         self.app.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=at, button=1))
-        self.assertEqual((self.app.options["cpus"], page.player), (1, 1))  # CPU 2 is gone
+        self.assertEqual(page.player, 1)
+        menus.set_cpus(self.app, 3)
+        self.assertEqual(page.tabs()[-1][1], "CPU 3")
         page.draw(self.app.canvas)
+
+    def test_cpus_button_counts_up_then_back_to_none(self):
+        menu = menus.MainMenu(self.app)
+        self.app.go(menu)
+        self.app.frame()
+        rect = menu.CPU_BUTTON
+        view = self.app.viewport()
+        at = (view.x + rect.centerx * view.w / C.WIDTH, view.y + rect.centery * view.h / C.HEIGHT)
+        seen = []
+        for _ in range(4):
+            self.app.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=at, button=1))
+            self.app.frame()
+            seen.append(self.app.options["cpus"])
+            self.assertEqual(len(self.app.menu_fighters), 1 + seen[-1])
+        self.assertEqual(seen, [2, 3, 0, 1])
+
+    def test_add_and_remove_cpus_in_the_dojo(self):
+        from game import fight
+        menus.set_cpus(self.app, 1)
+        dojo = fight.PracticeFight(self.app, 0)
+        self.app.go(dojo)
+        for _ in range(3):
+            self.app.frame()
+        dojo.match.fighters[0].x = 200.0
+        dojo.match.fighters[0].kos = 4
+        self.key(pygame.K_EQUALS)
+        self.assertEqual((len(dojo.match.fighters), self.app.options["cpus"]), (3, 2))
+        self.assertEqual((dojo.match.fighters[0].x, dojo.match.fighters[0].kos), (200.0, 4))
+        self.key(pygame.K_EQUALS)
+        self.key(pygame.K_EQUALS)  # three at most
+        self.assertEqual(len(dojo.match.fighters), 4)
+        for _ in range(4):
+            self.key(pygame.K_MINUS)
+        self.assertEqual((len(dojo.match.fighters), self.app.options["cpus"]), (1, 0))
+        for _ in range(30):
+            self.app.frame()  # fighting alone works
+        self.key(pygame.K_ESCAPE)  # and from the pause menu
+        dojo.pause_menu.index = 1
+        self.key(pygame.K_RIGHT)
+        self.assertEqual(len(dojo.match.fighters), 2)
+
+    def test_drop_down_is_a_cash_register(self):
+        played = []
+        self.app.audio.sfx = played.append
+        page = menus.SettingsScreen(self.app)
+        self.app.go(page)
+        for _ in range(30):
+            self.app.frame()
+        reel = page.reel
+        page.items.items[2].action()          # MATCH RULES
+        self.assertIs(page.reel, reel)        # no spin
+        self.assertIn("register", played)
+        self.assertIsNotNone(page.items.drop)
+        first_bubble = page.items.rect(3).centery
+        for _ in range(30):
+            self.app.frame()
+        self.assertIsNone(page.items.drop)
+        self.assertGreater(page.items.rect(3).centery, first_bubble)  # it dropped down
+        played.clear()
+        self.key(pygame.K_ESCAPE)             # the drawer shuts: no side swipe
+        self.assertIs(page.reel, reel)
+        self.assertEqual(played, ["register_close"])
 
     def test_dojo_with_two_cpus(self):
         from game import fight
