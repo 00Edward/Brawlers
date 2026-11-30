@@ -539,6 +539,10 @@ class MenuTests(Base):
         screen.bind(pygame.K_F6)  # music keys cannot be used for fighting
         self.assertEqual(self.app.options["keys"][0]["punch"], "p")
 
+    def test_cpu_button_shows_how_many(self):
+        self.assertEqual([menus.cpu_label(n) for n in range(4)],
+                         ["0 CPUS", "1 CPU", "2 CPUS", "3 CPUS"])
+
     def test_uninstall_needs_two_presses(self):
         from unittest import mock
         page = menus.SettingsScreen(self.app)

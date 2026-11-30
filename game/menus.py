@@ -652,7 +652,7 @@ class MainMenu(Scene):
                 and self.CPU_BUTTON.collidepoint(self.app.to_canvas(event.pos)):
             count = cycle_cpus(self.app)
             self.app.audio.sfx("menu")
-            self.app.toast("No CPUs" if not count else f"{count} CPU{'s' if count > 1 else ''}")
+            self.app.toast(cpu_label(count))
             return
         self.items.handle(event)
 
@@ -665,7 +665,7 @@ class MainMenu(Scene):
             if pygame.mouse.get_focused() else False
         pygame.draw.rect(surface, (120, 70, 120) if hover else (66, 46, 88), button,
                          border_radius=button.h // 2)
-        text.draw(surface, "CPU", button.center, 20,
+        text.draw(surface, cpu_label(self.app.options.get("cpus", 1)), button.center, 20,
                   GOLD if hover else CREAM)
 
 
@@ -1291,6 +1291,11 @@ def fighter_color(app, player):
 def set_cpus(app, count):
     app.options["cpus"] = max(0, min(MAX_CPUS, count))
     settings.save(app.options)
+
+
+def cpu_label(count):
+    """How many CPUs, as the main menu's CPU button shows it: 0 CPUS, 1 CPU, 2 CPUS."""
+    return f"{count} CPU" if count == 1 else f"{count} CPUS"
 
 
 def cycle_cpus(app):

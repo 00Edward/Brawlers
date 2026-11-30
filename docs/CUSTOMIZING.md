@@ -39,7 +39,7 @@ Round settings changed mid-fight apply from the next match.
 ## Fighter colour
 
 The main menu shows the **USER** (you) in the left box and the **CPUs** in the
-right box. The **CPU** button under that box adds one each press up to 3, then
+right box. The button under that box shows how many (**0 CPUS** to **3 CPUS**) and adds one each press up to 3, then
 goes back to none; with more than one, they spar together in the box.
 Click the small **colour wheel** in the inner top corner of a box (or choose a
 colour under **Settings > Fighters**). The colour page has:
