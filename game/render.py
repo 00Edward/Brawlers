@@ -14,6 +14,7 @@ from .levels import LEVELS
 LIGHTNING = (175, 195, 70, 25, 150, 135, 105, 80, 58, 40, 26, 15, 7)
 LIGHTNING_COLOR = (188, 208, 255)
 GRAVITY_LIGHTNING = (196, 128, 255)
+BLUES = ((96, 214, 255), (60, 150, 255), (170, 236, 255), (255, 255, 255))
 POPUP_FRAMES = 75
 CALLOUT_TEXT = {"gravity_punch": "GRAVITY PUNCH!", "gravity_kick": "GRAVITY KICK!"}
 # ...and a slow, deep rumble that dies away.
@@ -194,6 +195,27 @@ class MatchView:
                 color = (255, 214, 64) if name == "hit" else (96, 214, 255)
                 self.sparks.append([x, y, 0, color])
                 self.shake = max(self.shake, 5 if name == "hit" else 2)
+                if name == "block":
+                    self.blue_burst(x, y, 12, 4.0)
+            elif name == "parry":
+                self.blue_burst(x, y, 34, 6.5)
+                self.rings.append([x, y, 0])
+                self.shake = max(self.shake, 3)
+            elif name == "counter":
+                self.blue_burst(x, y, 60, 9.0)
+                self.rings.append([x, y, -3])
+                self.popup = ["COUNTER!", 0, (20, 90, 180, 220)]
+                self.popup_sparks = [[C.WIDTH / 2, 166, math.cos(a) * s, math.sin(a) * s * 0.45,
+                                      random.randrange(16, 36), random.choice(BLUES)]
+                                     for a, s in ((random.uniform(0, math.tau),
+                                                   random.uniform(3.0, 10.0)) for _ in range(50))]
+                self.shake = max(self.shake, 8)
+            elif name in ("shove", "break"):
+                self.blue_burst(x, y, 30 if name == "shove" else 46, 7.0)
+                self.shake = max(self.shake, 4)
+            elif name == "throw":
+                self.sparks.append([x, y, 0, (255, 214, 64)])
+                self.shake = max(self.shake, 7)
             elif name == "smash":
                 self.lightning_color = LIGHTNING_COLOR
                 self.burst(x, y)
@@ -206,6 +228,13 @@ class MatchView:
                 self.gravity_burst(CALLOUT_TEXT[name], x, y)
             elif name == "round":
                 self.trail = [float(C.MAX_HEALTH)] * C.MAX_FIGHTERS
+
+    def blue_burst(self, x, y, count, speed):
+        """Blue sparks thrown out from a block, parry or push."""
+        for _ in range(count):
+            angle, fast = random.uniform(0, math.tau), random.uniform(1.5, speed)
+            self.particles.append([x, y, math.cos(angle) * fast, math.sin(angle) * fast - 1.0,
+                                   random.randrange(14, 30), random.choice(BLUES)])
 
     def burst(self, x, y):
         """The big effect for heavy hits: debris, a shockwave and a hard shake."""
@@ -380,6 +409,10 @@ class MatchView:
                                    y - 50 - math.sin(angle) * radius * 0.8))
                 if head > tail:
                     pygame.draw.lines(surface, color, False, points, width)
+        elif fighter.state == "dive_bomb" and fighter.timer >= attack["startup"]:
+            for i, dx in enumerate((-14, -4, 6, 16)):  # streaks above the cannonball
+                top = y - 70 - i % 2 * 12
+                pygame.draw.line(surface, (255, 246, 200), (x + dx, top), (x + dx, top - 30), 3)
         elif attack and "active" not in attack:
             for i, height in enumerate((70, 52, 36, 20)):
                 start = x - facing * (26 + i % 2 * 10)
@@ -451,6 +484,13 @@ class MatchView:
                 meter_left = left + bar_w - meter if mirrored else left
                 self._dash_meter(surface, fighter, meter_left, meter)
                 self._air_meter(surface, fighter, meter_left, meter)
+                if fighter.streak:
+                    ready = fighter.streak >= C.PARRY_STREAK - 1
+                    words = "COUNTER READY" if ready else \
+                        f"PARRY {fighter.streak}/{C.PARRY_STREAK}"
+                    surface.fill((30, 16, 32), (meter_left - 2, 85, meter + 4, 17))
+                    text.draw(surface, words, (meter_left + meter // 2, 94), 18,
+                              (96, 214, 255) if not ready else (170, 236, 255))
         seconds = -(-match.time_left // C.FPS)
         clock = str(seconds) if match.round_seconds else "--"
         if len(match.fighters) <= 2:

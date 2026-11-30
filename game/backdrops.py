@@ -150,6 +150,10 @@ TIPS = (
     "Blocking stops all damage, but only on the ground.",
     "Double-tap left or right to dash. You get two.",
     "Double-tap Down to drop through a platform.",
+    "Tap Block just before a hit to parry. Three in a row is a counter.",
+    "Up + Punch is an uppercut. Follow it with a dive bomb: Down + Punch in the air.",
+    "Hold Up to guard against dive bombs from above.",
+    "Grabbed? Mash Push to break free and shove them away.",
 )
 
 

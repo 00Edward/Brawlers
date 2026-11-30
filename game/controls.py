@@ -4,8 +4,9 @@ import pygame
 
 from . import settings, sim
 
-BITS = dict(zip(settings.ACTIONS, (sim.LEFT, sim.RIGHT, sim.UP, sim.DOWN,
-                                   sim.SPRINT, sim.PUNCH, sim.KICK, sim.BLOCK)))
+BITS = {"left": sim.LEFT, "right": sim.RIGHT, "jump": sim.JUMP, "up": sim.UP,
+        "down": sim.DOWN, "sprint": sim.SPRINT, "punch": sim.PUNCH, "kick": sim.KICK,
+        "block": sim.BLOCK, "push": sim.PUSH, "grab": sim.GRAB}
 
 
 def key_codes(bindings, player):

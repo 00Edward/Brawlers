@@ -134,6 +134,42 @@ POSES = {
 # A knockdown looks like the start of a KO; then the fighter crouches to get up.
 POSES["down"] = POSES["ko"]
 POSES["land"] = (DUCK,)
+# High guard: both forearms crossed above the head.
+POSES["guard_up"] = (pose(head=(0, -80), neck=(0, -71), f_elbow=(14, -86), f_hand=(-4, -104),
+                          b_elbow=(-12, -86), b_hand=(8, -104)),)
+POSES["uppercut"] = (
+    pose(head=(2, -70), neck=(0, -61), hip=(-3, -36), f_knee=(14, -20), f_foot=(16, -3),
+         b_knee=(-12, -18), b_foot=(-16, -3), f_elbow=(10, -36), f_hand=(18, -46),
+         b_elbow=(-10, -52), b_hand=(4, -60)),
+    pose(head=(6, -88), neck=(4, -78), hip=(0, -48), f_elbow=(22, -86), f_hand=(30, -108),
+         b_elbow=(-12, -62), b_hand=(-4, -52), f_knee=(12, -26), f_foot=(16, -3)),
+    STAND)
+POSES["push"] = (
+    pose(f_elbow=(6, -62), f_hand=(10, -66), b_elbow=(2, -56), b_hand=(8, -58)),
+    pose(head=(6, -83), neck=(4, -73), f_elbow=(22, -66), f_hand=(38, -66),
+         b_elbow=(20, -56), b_hand=(36, -54), f_knee=(14, -24), f_foot=(20, -3)),
+    STAND)
+# Dive bomb: tuck, then a tight cannonball.
+POSES["dive_bomb"] = (
+    pose(head=(6, -78), neck=(3, -68), hip=(-2, -46), f_knee=(14, -54), f_foot=(4, -40),
+         b_knee=(-8, -52), b_foot=(-14, -38), f_elbow=(14, -60), f_hand=(16, -48),
+         b_elbow=(-12, -62), b_hand=(-14, -50)),
+    pose(head=(8, -62), neck=(4, -54), hip=(-4, -38), f_knee=(14, -48), f_foot=(6, -32),
+         b_knee=(-12, -46), b_foot=(-6, -30), f_elbow=(16, -46), f_hand=(10, -36),
+         b_elbow=(-14, -48), b_hand=(-4, -36)))
+POSES["stagger"] = (pose(head=(-12, -80), neck=(-8, -71), hip=(2, -44), f_elbow=(14, -54),
+                         f_hand=(26, -44), b_elbow=(-26, -62), b_hand=(-36, -54),
+                         f_knee=(12, -22), f_foot=(20, -3), b_knee=(-8, -24), b_foot=(-18, -3)),)
+POSES["grab"] = (pose(head=(8, -82), neck=(5, -72), f_elbow=(24, -64), f_hand=(40, -62),
+                      b_elbow=(20, -56), b_hand=(36, -54), f_knee=(16, -24), f_foot=(22, -3)),)
+POSES["holding"] = (pose(head=(4, -83), neck=(2, -73), f_elbow=(20, -62), f_hand=(30, -66),
+                         b_elbow=(18, -54), b_hand=(30, -56)),)
+POSES["held"] = (pose(head=(-8, -82), neck=(-5, -72), f_elbow=(10, -66), f_hand=(4, -78),
+                      b_elbow=(-18, -60), b_hand=(-26, -70), f_knee=(8, -22), f_foot=(12, -3),
+                      b_knee=(-12, -24), b_foot=(-20, -3)),)
+POSES["throw"] = (pose(head=(-8, -80), neck=(-6, -70), f_elbow=(-20, -78), f_hand=(-34, -88),
+                       b_elbow=(-18, -66), b_hand=(-30, -74), f_knee=(14, -24), f_foot=(22, -3),
+                       b_knee=(-10, -22), b_foot=(-20, -3)),)
 POSES["getup"] = (SWEEP_WINDUP, DUCK)
 
 

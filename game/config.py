@@ -65,6 +65,19 @@ ATTACKS = {
     # Run + hold a hit button: a leap that flies to the other fighter and can
     # hit until it lands. Damage grows from "damage" to "far_damage" with the
     # distance between the fighters when it starts.
+    # Up + punch: knocks the other fighter into the air
+    "uppercut": {"startup": 6, "active": 4, "recovery": 16, "damage": 9, "hitstun": 26,
+                 "blockstun": 12, "knockback": 2.0, "lunge": 1.5, "launch": 9.5,
+                 "box": (6, -104, 44, -56)},
+    # A shove: no real damage, sends them back, and cannot be blocked
+    "push": {"startup": 5, "active": 3, "recovery": 14, "damage": 2, "hitstun": 14,
+             "blockstun": 0, "knockback": 10.0, "lunge": 1.0, "unblockable": True,
+             "box": (8, -82, 42, -30)},
+    # Down + punch or kick in the air: a cannonball straight down. Knocks the
+    # other fighter down. Only the high guard (Up) stops it.
+    "dive_bomb": {"startup": 5, "damage": 12, "hitstun": 0, "blockstun": 14,
+                  "knockback": 3.0, "lunge": 0.0, "overhead": True, "heavy": True,
+                  "box": (-22, -48, 22, 10)},
     "jump_punch": {"startup": 5, "damage": 8, "far_damage": 22, "hitstun": 18,
                    "blockstun": 14, "knockback": 7.0, "speed": 9.5, "lift": 7.0,
                    "box": (4, -68, 52, -24), "heavy": True},
@@ -73,6 +86,20 @@ ATTACKS = {
                     "box": (6, -52, 60, -14), "heavy": True},
 }
 AIR_ATTACKS = {"punch": "jump_punch", "kick": "flying_kick"}
+DIVE_BOMB_SPEED = 12.0   # falling speed of the cannonball
+GRACE_FRAMES = 45        # after getting up from a knockdown: cannot be hit
+# Perfect block: press Block this close before a hit lands
+PARRY_WINDOW = 8
+PARRY_STREAK = 3         # parries in a row that make the next one a counter
+PARRY_RESET = 5 * FPS    # the streak is lost after this long without a parry
+COUNTER_STAGGER = 45     # how long a countered attacker is left open
+# Grabs
+GRAB_STARTUP, GRAB_ACTIVE, GRAB_RECOVERY = 4, 4, 18
+GRAB_BOX = (6, -82, 40, -20)
+HOLD_MAX = 3 * FPS       # a hold lets go by itself after this long
+BREAK_PRESSES = 6        # pushes the held fighter needs to break free
+BREAK_STAGGER = 26       # the grabber is left open after a break
+THROW_DAMAGE = 8
 HOLD_FRAMES = 9          # hold this long while running for the leaping attack
 LAND_FRAMES = 20         # recovery after a leaping attack
 LEAP_NEAR = 60           # this close (or closer) does the least damage
@@ -107,4 +134,4 @@ SAFE_FRAMES = 90       # cannot be hurt for this long after coming back
 # LAN
 GAME_PORT = 50707
 DISCOVERY_PORT = 50708
-PROTOCOL_VERSION = 8
+PROTOCOL_VERSION = 9

@@ -65,7 +65,9 @@ used once before any repeats.
 **Settings > Controls** lists every action and its key. Click a key, or select
 it and press Enter, then press the new key. If that key was already in use, the
 two swap. **Esc** cancels; **Restore default keys** puts everything back.
-Esc, F5 to F8 and F11 cannot be assigned.
+Esc, F5 to F8 and F11 cannot be assigned. The defaults are A/D move, Space
+jump, W up, S duck, Left Shift sprint, P punch, K kick, Left Alt block,
+J push and I grab.
 
 ## Local two-player
 

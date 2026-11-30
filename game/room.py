@@ -19,7 +19,8 @@ MAX_ROOM = 8
 HOST = 0  # the host's member id
 
 # Keys whose quick taps must survive two packets arriving on the same frame.
-TAP_BITS = sim.LEFT | sim.RIGHT | sim.UP | sim.DOWN | sim.PUNCH | sim.KICK
+TAP_BITS = (sim.LEFT | sim.RIGHT | sim.JUMP | sim.UP | sim.DOWN | sim.PUNCH | sim.KICK
+            | sim.BLOCK | sim.PUSH | sim.GRAB)
 
 
 class Member:

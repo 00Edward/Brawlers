@@ -567,9 +567,10 @@ class ControlsScreen(Scene):
 
     RESTORE = len(settings.ACTIONS)
     BACK = RESTORE + 1
-    TITLES = {"left": "Move left", "right": "Move right", "up": "Jump",
-              "down": "Duck", "sprint": "Sprint", "punch": "Punch",
-              "kick": "Kick", "block": "Block"}
+    TITLES = {"left": "Move left", "right": "Move right", "jump": "Jump",
+              "up": "Up (high guard)", "down": "Duck", "sprint": "Sprint",
+              "punch": "Punch", "kick": "Kick", "block": "Block",
+              "push": "Push", "grab": "Grab (hold)"}
 
     def __init__(self, app, show=None, leave=None):
         super().__init__(app)
@@ -581,7 +582,7 @@ class ControlsScreen(Scene):
     def cell(self, row, player):
         """Where one key is drawn and clicked."""
         left = 232 if C.LOCAL_PLAYERS > 1 else 300
-        return pygame.Rect(left + player * 180, 76 + row * 24, 168, 22)
+        return pygame.Rect(left + player * 180, 60 + row * 19, 168, 17)
 
     def button(self, row):
         return pygame.Rect(C.WIDTH // 2 - 120, 274 + (row - self.RESTORE) * 26, 240, 24)
@@ -657,14 +658,14 @@ class ControlsScreen(Scene):
 
     def draw(self, surface):
         backdrop(surface)
-        text.draw(surface, "CONTROLS", (C.WIDTH // 2, 24), 40, GOLD)
+        text.draw(surface, "CONTROLS", (C.WIDTH // 2, 22), 36, GOLD)
         for player in range(C.LOCAL_PLAYERS):
             title = f"PLAYER {player + 1} ({C.NAMES[player]})" if C.LOCAL_PLAYERS > 1 \
                 else "KEY"
-            text.draw(surface, title, (self.cell(0, player).centerx, 60), 22, GOLD)
+            text.draw(surface, title, (self.cell(0, player).centerx, 46), 20, GOLD)
         keys = self.app.options["keys"]
         for row, action in enumerate(settings.ACTIONS):
-            text.draw(surface, self.TITLES[action], (80, self.cell(row, 0).centery), 24,
+            text.draw(surface, self.TITLES[action], (80, self.cell(row, 0).centery), 20,
                       CREAM, anchor="midleft")
             for player in range(C.LOCAL_PLAYERS):
                 rect = self.cell(row, player)
@@ -673,7 +674,7 @@ class ControlsScreen(Scene):
                                  rect, border_radius=4)
                 waiting = self.waiting == (player, action)
                 label = "PRESS A KEY..." if waiting else keys[player][action].upper()
-                text.draw(surface, label, rect.center, 22, GOLD if selected else CREAM)
+                text.draw(surface, label, rect.center, 18, GOLD if selected else CREAM)
         for row, label in ((self.RESTORE, "Restore default keys"), (self.BACK, "Back")):
             rect = self.button(row)
             if row == self.row:
@@ -682,7 +683,7 @@ class ControlsScreen(Scene):
         if self.waiting:
             hint = "Press the new key, or Esc to cancel."
         else:
-            hint = "Click to change. Duck + Kick sweeps. Double-tap: left/right dash, duck drops."
+            hint = "Up+Punch uppercut. In the air Duck+Punch/Kick dive bombs. Hold Grab, mash Push to escape."
         text.draw(surface, hint, (C.WIDTH // 2, C.HEIGHT - 12), 18, DIM)
 
 

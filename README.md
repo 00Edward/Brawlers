@@ -88,9 +88,9 @@ If you later move the game folder, run that command again to fix the shortcut.
 
 1. Choose **DOJO**, pick a stage, and fight the dummy, which stands still and
    comes back after every knockout.
-2. Try the combo **G, G, V** (punch, punch, kick). The last hit becomes a
+2. Try the combo **P, P, K** (punch, punch, kick). The last hit becomes a
    roundhouse.
-3. Hold **Left Shift** and **D** to sprint, then press and *hold* **V** for a
+3. Hold **Left Shift** and **D** to sprint, then press and *hold* **K** for a
    flying kick.
 
 ## Controls
@@ -100,17 +100,24 @@ All keys can be changed in **Settings > Controls**.
 | Action | Key |
 |---|---|
 | Move left / right | A / D |
-| Jump | W |
+| Jump | Space |
+| Up: high guard (hold) | W |
 | Duck (hold) | S |
 | Drop down through a platform | Double-tap S |
 | Sprint (hold) | Left Shift + A or D |
 | Dash | Double-tap A or D |
-| Punch | G |
-| Kick | V |
-| Block (hold, on the ground) | Left Alt |
-| Sweep | Hold S, press V |
-| Jumping punch / flying kick | While sprinting, press and hold G / V |
+| Punch | P |
+| Kick | K |
+| Block (hold, on the ground); tap just in time to parry | Left Alt |
+| Push (shove) | J |
+| Grab (hold to keep holding) | I |
+| Uppercut | Hold W, press P |
+| Sweep | Hold S, press K |
+| Dive bomb (in the air) | Hold S, press P or K |
+| Jumping punch / flying kick | While sprinting, press and hold P / K |
 | Dive during a leap | S |
+| Break free of a grab | Press J again and again |
+| Throw (while grabbing) | P or K |
 
 | Anywhere in the game | Key |
 |---|---|

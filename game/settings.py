@@ -8,13 +8,16 @@ import os
 
 from . import config as C
 
-ACTIONS = ("left", "right", "up", "down", "sprint", "punch", "kick", "block")
+ACTIONS = ("left", "right", "jump", "up", "down", "sprint", "punch", "kick", "block",
+           "push", "grab")
 
 DEFAULT_KEYS = (
-    {"left": "a", "right": "d", "up": "w", "down": "s", "sprint": "left shift",
-     "punch": "g", "kick": "v", "block": "left alt"},
-    {"left": "left", "right": "right", "up": "up", "down": "down",
-     "sprint": "right ctrl", "punch": ",", "kick": ".", "block": "/"},
+    {"left": "a", "right": "d", "jump": "space", "up": "w", "down": "s",
+     "sprint": "left shift", "punch": "p", "kick": "k", "block": "left alt",
+     "push": "j", "grab": "i"},
+    {"left": "left", "right": "right", "jump": "right shift", "up": "up", "down": "down",
+     "sprint": "right ctrl", "punch": ",", "kick": ".", "block": "/",
+     "push": ";", "grab": "'"},
 )
 
 # Earlier versions' defaults. A save that still holds exactly one of these was
@@ -26,6 +29,8 @@ OLD_DEFAULT_KEYS = (
     [dict(_OLD_P1, punch="f", kick="g", block="h"),
      dict(_OLD_P2, punch="j", kick="k", block="l")],
     [dict(_OLD_P1, punch="p", kick="k", block="left alt"),
+     dict(_OLD_P2, punch=",", kick=".", block="/")],
+    [dict(_OLD_P1, punch="g", kick="v", block="left alt"),
      dict(_OLD_P2, punch=",", kick=".", block="/")],
 )
 

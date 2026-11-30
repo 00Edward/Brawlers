@@ -86,7 +86,7 @@ class Movement(unittest.TestCase):
     def test_air_dash_stays_level(self):
         match = fighting_match()
         f = match.fighters[0]
-        run(match, 1, sim.UP)
+        run(match, 1, sim.JUMP)
         run(match, 6)
         run(match, 1, sim.RIGHT)
         run(match, 2)
@@ -129,7 +129,7 @@ class Movement(unittest.TestCase):
         f = match.fighters[0]
         px, py, width = match.platforms[0]
         f.x = px + width / 2
-        run(match, 1, sim.UP)
+        run(match, 1, sim.JUMP)
         run(match, 70)
         self.assertEqual(f.y, py)
         run(match, 20, sim.DOWN)  # holding Down ducks and stays on the platform
@@ -282,6 +282,12 @@ class Combat(unittest.TestCase):
         self.assertIn("getup", seen)
         self.assertGreaterEqual(len(seen), C.KNOCKDOWN_FRAMES + C.GETUP_FRAMES - 10)
         self.assertEqual(b.state, "idle")
+        # A grace period after getting up: no being knocked straight back down.
+        self.assertGreaterEqual(b.safe, C.GRACE_FRAMES - 2)
+        a.x = b.x - 40
+        run(match, 20, sim.PUNCH)
+        self.assertEqual(b.health, health)
+        run(match, b.safe + 1)
         a.x = b.x - 40
         run(match, 20, sim.PUNCH)
         self.assertLess(b.health, health)
@@ -291,7 +297,7 @@ class Combat(unittest.TestCase):
         self.assertEqual((b.health, b.state), (C.MAX_HEALTH, "blockstun"))
         match = fighting_match()
         a, b = face_off(match)
-        run(match, 1, 0, sim.UP)
+        run(match, 1, 0, sim.JUMP)
         run(match, 1, sim.DOWN | sim.KICK)
         run(match, 25, sim.DOWN)
         self.assertEqual(b.health, C.MAX_HEALTH)
@@ -599,6 +605,186 @@ class Island(unittest.TestCase):
         self.assertEqual(copy.fighters[0].safe, 33)
 
 
+class NewMoves(unittest.TestCase):
+    def test_space_jumps_and_up_does_not(self):
+        match = fighting_match()
+        f = match.fighters[0]
+        run(match, 10, sim.UP)
+        self.assertEqual((f.y, f.state), (C.GROUND_Y, "guard_up"))
+        run(match, 1, sim.JUMP)
+        run(match, 3)
+        self.assertLess(f.y, C.GROUND_Y)
+
+    def test_uppercut_launches_into_the_air(self):
+        match = fighting_match()
+        a, b = face_off(match, 40)
+        events = run(match, 1, sim.UP | sim.PUNCH) + run(match, 10, sim.UP)
+        self.assertIn("uppercut", events)
+        self.assertEqual(b.health, C.MAX_HEALTH - C.ATTACKS["uppercut"]["damage"])
+        self.assertLess(b.y, C.GROUND_Y - 30)
+
+    def dive_on(self, match, guard=0, b_air=False):
+        a, b = match.fighters
+        a.x, b.x = 222.0, 234.0  # between the platforms
+        if b_air:
+            b.y, b.on_ground, b.state, b.vy = C.GROUND_Y - 60.0, False, "fall", 0.0
+        a.y, a.on_ground, a.state, a.vy = C.GROUND_Y - 170.0, False, "fall", 0.0
+        events = run(match, 1, sim.DOWN | sim.PUNCH, guard)
+        events += run(match, 30, 0, guard)
+        return a, b, events
+
+    def test_dive_bomb_knocks_down_and_ordinary_block_cannot_stop_it(self):
+        for guard in (0, sim.BLOCK):
+            match = fighting_match()
+            a, b, events = self.dive_on(match, guard)
+            self.assertIn("dive_bomb", events)
+            self.assertEqual(b.health, C.MAX_HEALTH - C.ATTACKS["dive_bomb"]["damage"], guard)
+            self.assertIn(b.state, ("down", "getup"))
+
+    def test_dive_bomb_slams_an_airborne_fighter_to_the_floor(self):
+        match = fighting_match()
+        a, b, events = self.dive_on(match, b_air=True)
+        self.assertEqual((b.state, b.on_ground), ("down", True))
+
+    def test_high_guard_stops_attacks_from_above(self):
+        match = fighting_match()
+        run(match, 2, 0, sim.UP)
+        a, b, events = self.dive_on(match, guard=sim.UP)
+        self.assertEqual(b.health, C.MAX_HEALTH)
+        self.assertIn("block", events)
+
+    def test_getting_up_gives_a_grace_period(self):
+        match = fighting_match()
+        a, b, _ = self.dive_on(match)
+        while b.state != "idle":
+            run(match, 1)
+        self.assertGreater(b.safe, 0)
+
+    def attack_into(self, match, block_frames, button=sim.PUNCH):
+        """B presses Block block_frames before A's punch lands (A punches now)."""
+        a, b = face_off(match)
+        startup = C.ATTACKS["punch"]["startup"]
+        events = []
+        for frame in range(startup + 4):
+            press_at = startup - block_frames
+            guard = sim.BLOCK if frame >= press_at else 0
+            events += run(match, 1, button if frame == 0 else 0, guard)
+        return a, b, events
+
+    def test_perfect_block_parries(self):
+        match = fighting_match()
+        a, b, events = self.attack_into(match, 3)
+        self.assertIn("parry", events)
+        self.assertEqual((b.health, b.streak), (C.MAX_HEALTH, 1))
+        self.assertEqual(b.state, "block")  # no blockstun at all
+
+    def test_late_block_is_only_a_block(self):
+        match = fighting_match()
+        run(match, 20, 0, sim.BLOCK)
+        a, b = face_off(match)
+        events = run(match, 1, sim.PUNCH, sim.BLOCK) + run(match, 8, 0, sim.BLOCK)
+        self.assertIn("block", events)
+        self.assertNotIn("parry", events)
+        self.assertEqual(b.streak, 0)
+
+    def test_three_parries_in_a_row_counter(self):
+        match = fighting_match()
+        a, b = match.fighters
+        for n in range(C.PARRY_STREAK):
+            run(match, 30)  # let both recover
+            a, b, events = self.attack_into(match, 2)
+            self.assertIn("parry", events, n)
+        self.assertIn("counter", events)
+        self.assertEqual((a.state, b.streak), ("stagger", 0))
+        # The countered attacker is open: a push lands for sure.
+        b.facing = -1
+        hit = run(match, 1, 0, sim.PUSH) + run(match, 10)
+        self.assertIn("shove", hit)
+
+    def test_streak_runs_out(self):
+        match = fighting_match()
+        a, b, events = self.attack_into(match, 2)
+        self.assertEqual(b.streak, 1)
+        run(match, C.PARRY_RESET + 1)
+        self.assertEqual(b.streak, 0)
+
+    def test_push_shoves_back_through_a_block(self):
+        match = fighting_match()
+        run(match, 20, 0, sim.BLOCK)
+        a, b = face_off(match)
+        start = b.x
+        events = run(match, 1, sim.PUSH, sim.BLOCK) + run(match, 30, 0, sim.BLOCK)
+        self.assertIn("shove", events)
+        self.assertGreater(b.x - start, 25)
+        self.assertEqual(b.health, C.MAX_HEALTH - C.ATTACKS["push"]["damage"])
+
+    def grab(self, match):
+        a, b = face_off(match, 34)
+        events = run(match, 1, sim.GRAB) + run(match, 8, sim.GRAB)
+        return a, b, events
+
+    def test_grab_holds_while_the_button_is_held(self):
+        match = fighting_match()
+        a, b, events = self.grab(match)
+        self.assertIn("grab", events)
+        self.assertEqual((a.state, b.state), ("holding", "held"))
+        run(match, 60, sim.GRAB | sim.LEFT, sim.RIGHT | sim.PUNCH)
+        self.assertEqual((a.state, b.state), ("holding", "held"))
+        self.assertAlmostEqual(abs(b.x - a.x), 32, delta=1)
+        run(match, 1)  # let go of the button
+        self.assertEqual((a.state, b.state), ("idle", "idle"))
+
+    def test_hold_ends_by_itself(self):
+        match = fighting_match()
+        a, b, _ = self.grab(match)
+        run(match, C.HOLD_MAX + 2, sim.GRAB)
+        self.assertNotEqual(b.state, "held")
+
+    def test_mashing_push_breaks_free_and_shoves_the_grabber(self):
+        match = fighting_match()
+        a, b, _ = self.grab(match)
+        events = []
+        for _ in range(C.BREAK_PRESSES):
+            events += run(match, 1, sim.GRAB, sim.PUSH) + run(match, 1, sim.GRAB)
+        self.assertIn("break", events)
+        self.assertEqual((a.state, b.state), ("stagger", "idle"))
+        start = a.x
+        run(match, 20)
+        self.assertGreater(abs(a.x - start), 15)
+
+    def test_throw_from_a_hold(self):
+        match = fighting_match()
+        a, b, _ = self.grab(match)
+        events = run(match, 1, sim.GRAB | sim.KICK) + run(match, 40)
+        self.assertIn("throw", events)
+        self.assertEqual(b.health, C.MAX_HEALTH - C.THROW_DAMAGE)
+        self.assertIn(b.state, ("down", "getup"))
+
+    def test_cannot_grab_someone_in_the_air(self):
+        match = fighting_match()
+        a, b = face_off(match, 34)
+        run(match, 1, 0, sim.JUMP)
+        run(match, 2, 0)
+        run(match, 8, sim.GRAB)
+        self.assertNotEqual(b.state, "held")
+
+    def test_new_moves_draw(self):
+        pygame.init()
+        sprite_set = __import__("game.sprites", fromlist=["SpriteSet"]).SpriteSet()
+        canvas = pygame.Surface((C.WIDTH, C.HEIGHT))
+        view = render.MatchView(sprite_set)
+        match = fighting_match()
+        a, b = match.fighters
+        for state in ("guard_up", "uppercut", "push", "dive_bomb", "stagger", "grab",
+                      "holding", "held", "throw"):
+            a.state, a.timer = state, 6
+            b.streak = 2
+            view.add_events([("parry", 300, 250), ("counter", 300, 250), ("shove", 300, 250),
+                             ("break", 300, 250), ("throw", 300, 250), ("block", 300, 250)])
+            view.update(match)
+            view.draw(canvas, match, ["A", "B"])
+
+
 class Rounds(unittest.TestCase):
     def test_knockouts_win_the_match(self):
         match = fighting_match(rounds_to_win=2)
@@ -669,8 +855,9 @@ class Files(unittest.TestCase):
             with open(path, "w") as handle:
                 json.dump({"keys": old}, handle)
             keys = settings.load(path)["keys"][0]
-            self.assertEqual((keys["punch"], keys["kick"], keys["block"]),
-                             ("g", "v", "left alt"))
+            self.assertEqual((keys["punch"], keys["kick"], keys["block"], keys["jump"],
+                              keys["up"], keys["push"], keys["grab"]),
+                             ("p", "k", "left alt", "space", "w", "j", "i"))
         custom = [dict(old[0], punch="u"), old[1]]
         with open(path, "w") as handle:
             json.dump({"keys": custom}, handle)
@@ -823,9 +1010,9 @@ class Screens(unittest.TestCase):
         app = self.make_app()
         screen = menus.ControlsScreen(app)
         screen.waiting = (0, "punch")
-        screen.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_v))
+        screen.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_k))
         keys = app.options["keys"][0]
-        self.assertEqual((keys["punch"], keys["kick"]), ("v", "g"))
+        self.assertEqual((keys["punch"], keys["kick"]), ("k", "p"))
 
     def test_second_local_player_is_switched_off(self):
         app = self.make_app()
@@ -847,7 +1034,7 @@ class Screens(unittest.TestCase):
         screen = menus.ControlsScreen(app)
         app.go(screen)
         view = app.viewport()
-        x, y = screen.cell(5, 1).center  # player 2's punch
+        x, y = screen.cell(settings.ACTIONS.index("punch"), 1).center  # player 2's punch
         pos = (view.x + x * view.w / C.WIDTH, view.y + y * view.h / C.HEIGHT)
         app.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=pos, button=1))
         self.assertEqual(screen.waiting, (1, "punch"))

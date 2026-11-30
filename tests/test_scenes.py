@@ -481,7 +481,7 @@ class MenuTests(Base):
         screen = menus.ControlsScreen(self.app)
         screen.waiting = (0, "punch")
         screen.bind(pygame.K_F6)  # music keys cannot be used for fighting
-        self.assertEqual(self.app.options["keys"][0]["punch"], "g")
+        self.assertEqual(self.app.options["keys"][0]["punch"], "p")
 
     def test_menus_cascade(self):
         from game import lobby, studio
