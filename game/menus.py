@@ -4,7 +4,7 @@ import os
 
 import pygame
 
-from . import backdrops, config as C, render, settings, text
+from . import backdrops, config as C, render, settings, text, version
 from .filepicker import FilePicker
 from .levels import LEVELS
 
@@ -215,8 +215,9 @@ class MainMenu(Scene):
             Item("LAN  >", lambda: app.go(lobby.LanMenu(app))),
             Item("STUDIO  >", lambda: app.go(studio.StudioMenu(app))),
             Item("SETTINGS  >", lambda: app.go(SettingsScreen(app))),
+            Item("UPDATE", lambda: app.go(UpdateScreen(app))),
             Item("QUIT", app.quit),
-        ], top=160, spacing=30, width=260)
+        ], top=150, spacing=29, width=260)
         self.frame = 0
 
     def update(self):
@@ -238,6 +239,68 @@ class MainMenu(Scene):
         hint = f"Now playing: {track[:40]}   F6 mute  F7 prev  F8 next" if track else \
             "Add your own music in Settings > Audio"
         text.draw(surface, hint, (C.WIDTH // 2, C.HEIGHT - 14), 18, DIM)
+        text.draw(surface, "build " + version.BUILD, (C.WIDTH - 6, 6), 16, DIM, anchor="topright")
+
+
+class UpdateScreen(Scene):
+    """Pull the latest version from GitHub, then restart to use it."""
+
+    def __init__(self, app, updater=None):
+        super().__init__(app)
+        self.updater = updater or version.Updater()
+        self.updater.start()
+        self.items = ItemList(app, [
+            Item(self.main_label, self.main_action),
+            Item("BACK", self.back),
+        ], top=250, spacing=32, width=320)
+
+    def main_label(self):
+        return {"updated": "RESTART NOW", "no_git": "OPEN THE GITHUB PAGE",
+                "checking": "CHECKING..."}.get(self.updater.state, "CHECK AGAIN")
+
+    def main_action(self):
+        state = self.updater.state
+        if state == "updated":
+            try:
+                version.restart()
+            except OSError:
+                self.app.toast("Could not restart. Close the game and open it again.")
+                return
+            self.app.quit()
+        elif state == "no_git":
+            import webbrowser
+            webbrowser.open(version.REPO_URL)
+            if self.app.options["fullscreen"]:
+                pygame.display.iconify()
+        elif state != "checking":
+            self.updater.start()
+
+    def back(self):
+        self.app.go(MainMenu(self.app))
+
+    def handle(self, event):
+        if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+            self.back()
+        else:
+            self.items.handle(event)
+
+    def draw(self, surface):
+        backdrop(surface)
+        text.draw(surface, "UPDATE", (C.WIDTH // 2, 54), 58, GOLD)
+        text.draw(surface, f"This copy: build {version.BUILD}", (C.WIDTH // 2, 104), 22, DIM)
+        state = self.updater.state
+        headline = {"checking": "Checking...", "up_to_date": "Up to date",
+                    "updated": "Updated!", "no_git": "Update by hand",
+                    "local_changes": "Not updated", "error": "Not updated"}[state]
+        text.draw(surface, headline, (C.WIDTH // 2, 150), 40,
+                  GOLD if state in ("updated", "up_to_date") else CREAM)
+        text.draw(surface, self.updater.detail[:90], (C.WIDTH // 2, 196), 20, CREAM)
+        if state == "no_git":
+            text.draw(surface, "Download the ZIP again from " + version.REPO_URL,
+                      (C.WIDTH // 2, 218), 18, DIM)
+        self.items.draw(surface)
+        text.draw(surface, "LAN rooms only accept players on the same build.",
+                  (C.WIDTH // 2, C.HEIGHT - 14), 18, DIM)
 
 
 class MenuPage(Scene):

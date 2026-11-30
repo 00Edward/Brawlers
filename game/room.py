@@ -12,7 +12,7 @@ Nothing here draws or reads the keyboard, so the tests can run rooms directly.
 
 import logging
 
-from . import config as C, net, sim
+from . import config as C, net, sim, version
 from .levels import LEVELS
 
 MAX_ROOM = 8
@@ -64,7 +64,8 @@ class Room:
     def details(self):
         """What other players' join lists show about this room."""
         return {"mode": self.mode.upper(), "people": self.people, "room": self.size,
-                "stage": LEVELS[self.level]["name"], "playing": self.playing}
+                "stage": LEVELS[self.level]["name"], "playing": self.playing,
+                "build": version.BUILD}
 
     def set_size(self, size):
         self.size = max(2, min(MAX_ROOM, size))
@@ -104,8 +105,8 @@ class Room:
         return left
 
     def _greet(self, connection, message):
-        if message.get("v") != C.PROTOCOL_VERSION:
-            reason = "Different game version"
+        if message.get("v") != C.PROTOCOL_VERSION or message.get("build") != version.BUILD:
+            reason = "Different game version. " + version.UPDATE_HINT
         elif self.people >= self.size:
             reason = "The room is full"
         else:

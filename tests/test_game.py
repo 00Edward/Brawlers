@@ -1015,10 +1015,12 @@ class Screens(unittest.TestCase):
         self.assertEqual(room.size, 2)
         stranger = net.Connector("127.0.0.1", room.server.port)
         connection = _wait(lambda: stranger.connection)
-        connection.send({"t": "hello", "v": C.PROTOCOL_VERSION - 1})
+        connection.send({"t": "hello", "v": C.PROTOCOL_VERSION, "build": "00000000"})
         replies = []
         _wait(lambda: frames() or replies.extend(connection.poll()) or replies)
-        self.assertEqual(replies[0], {"t": "reject", "reason": "Different game version"})
+        self.assertEqual(replies[0]["t"], "reject")
+        self.assertIn("Different game version", replies[0]["reason"])
+        self.assertIn("UPDATE", replies[0]["reason"])
         connection.close()
         host_app.go(menus.MainMenu(host_app))
 
@@ -1035,7 +1037,11 @@ class Screens(unittest.TestCase):
                          ("SPAR", 1, 6, "ISLAND"))
         self.assertEqual(lobby.JoinScreen.describe(ip, details),
                          f"{ip}   SPAR   1/6 players   ISLAND")
+        self.assertEqual(details["build"], __import__("game.version", fromlist=["BUILD"]).BUILD)
         self.assertIn("FULL", lobby.JoinScreen.describe(ip, dict(details, people=6)))
+        self.assertNotIn("UPDATE", lobby.JoinScreen.describe(ip, details))
+        self.assertIn("UPDATE NEEDED",
+                      lobby.JoinScreen.describe(ip, dict(details, build="ffffffff")))
         host_app.go(menus.MainMenu(host_app))
 
     def test_spar_alone_with_dummies(self):

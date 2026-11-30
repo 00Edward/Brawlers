@@ -51,6 +51,7 @@ the Studio and the clip editor.
 | `game/studio.py` | The Studio (Scenes and Actions tabs), recording screens and the clip editor |
 | `game/voice.py` | Microphone recording and silence trimming |
 | `game/backdrops.py`, `game/loading.py` | Backdrop photos and loading screens |
+| `game/version.py` | The build number (a fingerprint of `game/*.py`) and the GitHub updater |
 | `game/settings.py` | Loading and saving `settings.json`, with checks on every value |
 | `tools/make_shortcut.py` | Creates the desktop shortcut and its icon |
 

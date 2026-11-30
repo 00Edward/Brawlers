@@ -6,7 +6,7 @@ import time
 import pygame
 
 from . import config as C, net, settings, sim, text
-from . import room as rooms
+from . import room as rooms, version
 from .fight import ClientFight, HostFight
 from .levels import LEVELS
 from .menus import (CREAM, DIM, GOLD, Item, ItemList, MainMenu, MenuPage, Notice, Scene,
@@ -213,6 +213,8 @@ class JoinScreen(Scene):
             parts.append(details["stage"])
         if details.get("playing"):
             parts.append("IN GAME")
+        if details.get("build") and details["build"] != version.BUILD:
+            parts.append("UPDATE NEEDED")
         return "   ".join(parts)
 
     @property
@@ -281,7 +283,8 @@ class JoinScreen(Scene):
             elif self.connector.connection:
                 self.connection = self.connector.connection
                 self.connector = None
-                self.connection.send({"t": "hello", "v": C.PROTOCOL_VERSION})
+                self.connection.send({"t": "hello", "v": C.PROTOCOL_VERSION,
+                                      "build": version.BUILD})
                 self.deadline = time.monotonic() + 6
                 self.status = "Connected. Waiting for the host..."
         elif self.connection:

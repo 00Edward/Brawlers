@@ -136,13 +136,16 @@ The full move list, with damage numbers, is in
 | **LAN > Host > Match** | Host a match with rounds and a winner; the winner stays on for the next one. |
 | **Studio > Scenes / Actions** | Record or import voice lines for the dialogue scenes (Scenes) and the move pop-ups (Actions), and edit them. |
 | **Settings** | In categories: Display, Audio, Match Rules and Controls. Also available mid-fight from the Esc menu. |
+| **Update** | Pulls the latest version from GitHub and offers to restart. Copies downloaded as a ZIP get a link to download it again. |
 
 A two-players-on-one-keyboard mode exists but is switched off for now; see
 [docs/CUSTOMIZING.md](docs/CUSTOMIZING.md#local-two-player).
 
 ### Playing a friend over LAN (short version)
 
-1. Every PC installs the game as above, from the same version of this repository.
+1. Every PC installs the game as above. Everyone must have the **same version**:
+   choose **UPDATE** on the main menu first. A room turns away anyone on a
+   different version.
 2. One player picks **LAN > HOST**, then **SPAR** or **MATCH**, sets the stage,
    fighters per match and room size, and waits. The screen shows that PC's IP
    address.

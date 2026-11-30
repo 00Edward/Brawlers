@@ -200,7 +200,7 @@ def read_details(payload):
         return None
     clean = {"port": port}
     for key, kind, limit in (("mode", str, 12), ("stage", str, 20), ("people", int, 99),
-                             ("room", int, 99), ("playing", bool, None)):
+                             ("room", int, 99), ("playing", bool, None), ("build", str, 16)):
         value = details.get(key)
         if type(value) is kind:
             if kind is str:

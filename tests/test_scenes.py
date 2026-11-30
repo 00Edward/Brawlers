@@ -488,7 +488,7 @@ class MenuTests(Base):
         menu = menus.MainMenu(self.app)
         self.app.go(menu)
         labels = [item.text() for item in menu.items.items]
-        self.assertEqual(labels, ["DOJO", "LAN  >", "STUDIO  >", "SETTINGS  >", "QUIT"])
+        self.assertEqual(labels, ["DOJO", "LAN  >", "STUDIO  >", "SETTINGS  >", "UPDATE", "QUIT"])
         menu.items.items[1].action()
         lan = self.app.scene
         self.assertEqual([i.text() for i in lan.items.items], ["JOIN", "HOST  >", "BACK"])
@@ -521,6 +521,75 @@ class MenuTests(Base):
         self.app.go(menus.MainMenu(self.app))
         self.assertTrue(self.app.audio.muted)
         self.assertEqual(self.app.audio.duck, 1.0)
+
+
+class UpdateTests(Base):
+    """The UPDATE screen with a stand-in for git: these tests never pull."""
+
+    def git(self, answers, calls):
+        def run(*args):
+            calls.append(args[0])
+            return answers.get(args[0], (0, ""))
+        return run
+
+    def finish(self, updater):
+        from game import menus as m
+        screen = m.UpdateScreen(self.app, updater)
+        self.app.go(screen)
+        updater.thread.join(5)
+        self.app.frame()
+        return screen
+
+    def test_up_to_date_does_not_pull(self):
+        from game import version
+        calls = []
+        updater = version.Updater(self.git({"rev-list": (0, "0")}, calls), has_git=True)
+        screen = self.finish(updater)
+        self.assertEqual(updater.state, "up_to_date")
+        self.assertNotIn("pull", calls)
+        self.assertEqual(screen.main_label(), "CHECK AGAIN")
+
+    def test_newer_version_is_pulled_and_restart_offered(self):
+        from game import version
+        calls = []
+        updater = version.Updater(self.git({"rev-list": (0, "3\n")}, calls), has_git=True)
+        screen = self.finish(updater)
+        self.assertEqual(updater.state, "updated")
+        self.assertIn("pull", calls)
+        self.assertIn("3 new changes", updater.detail)
+        self.assertEqual(screen.main_label(), "RESTART NOW")
+
+    def test_hand_edited_files_are_left_alone(self):
+        from game import version
+        updater = version.Updater(self.git({
+            "rev-list": (0, "1"),
+            "pull": (1, "error: Your local changes to the following files would be overwritten")},
+            []), has_git=True)
+        self.finish(updater)
+        self.assertEqual(updater.state, "local_changes")
+
+    def test_zip_copies_and_no_internet(self):
+        from game import version
+        for answers, has_git, state in (({}, False, "no_git"),
+                                        ({"rev-parse": (128, "not a git repository")}, True, "no_git"),
+                                        ({"fetch": (1, "could not resolve host")}, True, "error")):
+            updater = version.Updater(self.git(answers, []), has_git=has_git)
+            screen = self.finish(updater)
+            self.assertEqual(updater.state, state)
+            screen.draw(self.app.canvas)
+
+    def test_build_ignores_line_endings_but_not_code(self):
+        from game import version
+        base = os.path.join(self.temp, "copy")
+        os.makedirs(os.path.join(base, "game"))
+        path = os.path.join(base, "game", "a.py")
+        builds = []
+        for code in (b"x = 1\r\ny = 2\r\n", b"x = 1\ny = 2\n", b"x = 1\ny = 3\n"):
+            with open(path, "wb") as handle:
+                handle.write(code)
+            builds.append(version.build_id(base))
+        self.assertEqual(builds[0], builds[1])
+        self.assertNotEqual(builds[1], builds[2])
 
 
 class CalloutTests(Base):

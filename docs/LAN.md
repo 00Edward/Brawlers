@@ -10,10 +10,13 @@ a spectator and waits their turn.
 
 - Windows PCs on the **same network**: the same Wi-Fi or the same router.
   Guest Wi-Fi networks often block PCs from seeing each other, so use the main one.
-- The game installed on every PC, from the **same version** of this repository
-  (see [Quick start](../README.md#quick-start)). If the versions differ, the
-  join is refused with "Different game version". Update with `git pull` in the
-  game folder, or download the ZIP again.
+- The game installed on every PC, at the **same version**. Each copy has a
+  build number (shown in the top-right corner of the main menu) worked out from
+  its code. A room only lets in players on the host's build: anyone else gets
+  "Different game version", and the join list marks such rooms **UPDATE
+  NEEDED**. To update, choose **UPDATE** on the main menu, which pulls the latest
+  version from GitHub and offers to restart. (A copy downloaded as a ZIP cannot
+  update itself: download the ZIP again.)
 
 ## Hosting a room
 
@@ -87,7 +90,7 @@ with **Private networks** ticked. Do this on every PC, especially the host.
 | Typing the IP does not connect | Check every PC is on the same network. On the host, open Windows Security > Firewall & network protection > Allow an app through firewall, and allow **Python** on **Private** networks. |
 | "The room is full" | The host can raise **Room size** in the room screen before starting. |
 | "Port 50707 is busy" on the host | Another copy of the game is already hosting on that PC. Close it. |
-| "Different game version" | Update every PC to the same version of this repository. |
+| "Different game version" / UPDATE NEEDED | Choose **UPDATE** on the main menu on every PC, then restart. The build numbers in the main menu corner must match. |
 | "That is not a local network address" | Only home-network addresses (such as 192.168.x.x or 10.x.x.x) are accepted. Playing over the internet is not supported. |
 | The connection drops mid-fight | Wi-Fi interference or a PC going to sleep. A wired connection on the host helps. |
 
