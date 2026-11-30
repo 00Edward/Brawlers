@@ -182,12 +182,40 @@ class Splash(Scene):
             self.app.go(MainMenu(self.app))
 
     def draw(self, surface):
-        surface.fill((14, 8, 18))
+        backdrop(surface)
         shown = min(self.frame, self.FRAMES - self.frame, self.FADE) / self.FADE
         words = text.render("MONO BRAWL", 96, GOLD)
         words.set_alpha(round(255 * max(0.0, shown)))
         surface.blit(words, words.get_rect(center=(C.WIDTH // 2, C.HEIGHT // 2 - 6)))
         self.mute.draw(surface)
+
+
+HOME_TOP, HOME_SPACING, HOME_WIDTH = 160, 29, 260  # the menu list on the home screen
+
+
+def home_items(app, items):
+    """A menu list placed where the main menu's is."""
+    return ItemList(app, items, top=HOME_TOP, spacing=HOME_SPACING, width=HOME_WIDTH)
+
+
+def draw_home(surface, app, frame, items, caption, hint=None):
+    """The main menu's screen: the title, both fighters, a caption saying where
+    in the menus you are, and the current list of choices."""
+    backdrop(surface)
+    pygame.draw.rect(surface, (168, 108, 120), (40, 140, 130, 170), border_radius=8)
+    pygame.draw.rect(surface, (168, 108, 120), (470, 140, 130, 170), border_radius=8)
+    index = frame // 12 % 4
+    app.sprites.draw(surface, 0, "idle", 1, index, 105, 290)
+    app.sprites.draw(surface, 1, "idle", -1, index, 535, 290)
+    text.draw(surface, "MONO BRAWL", (C.WIDTH // 2, 70), 84, GOLD)
+    text.draw(surface, caption, (C.WIDTH // 2, 124), 22, CREAM)
+    items.draw(surface)
+    if hint is None:
+        track = app.audio.current
+        hint = f"Now playing: {track[:40]}   F6 mute  F7 prev  F8 next" if track else \
+            "Add your own music in Settings > Audio"
+    text.draw(surface, hint, (C.WIDTH // 2, C.HEIGHT - 14), 18, DIM)
+    text.draw(surface, "build " + version.BUILD, (C.WIDTH - 6, 6), 16, DIM, anchor="topright")
 
 
 class MainMenu(Scene):
@@ -210,14 +238,14 @@ class MainMenu(Scene):
 
         versus = Item("LOCAL VERSUS", lambda: app.go(StageSelect(
             app, lambda level: app.go(fight.LocalFight(app, level)))))
-        self.items = ItemList(app, ([versus] if C.LOCAL_PLAYERS > 1 else []) + [
+        self.items = home_items(app, ([versus] if C.LOCAL_PLAYERS > 1 else []) + [
             Item("DOJO", lambda: app.go(StageSelect(app, practice))),
             Item("LAN  >", lambda: app.go(lobby.LanMenu(app))),
             Item("STUDIO  >", lambda: app.go(studio.StudioMenu(app))),
             Item("SETTINGS  >", lambda: app.go(SettingsScreen(app))),
             Item("UPDATE", lambda: app.go(UpdateScreen(app))),
             Item("QUIT", app.quit),
-        ], top=150, spacing=29, width=260)
+        ])
         self.frame = 0
 
     def update(self):
@@ -227,19 +255,7 @@ class MainMenu(Scene):
         self.items.handle(event)
 
     def draw(self, surface):
-        backdrop(surface)
-        pygame.draw.rect(surface, (168, 108, 120), (40, 140, 130, 170), border_radius=8)
-        pygame.draw.rect(surface, (168, 108, 120), (470, 140, 130, 170), border_radius=8)
-        index = self.frame // 12 % 4
-        self.app.sprites.draw(surface, 0, "idle", 1, index, 105, 290)
-        self.app.sprites.draw(surface, 1, "idle", -1, index, 535, 290)
-        text.draw(surface, "MONO BRAWL", (C.WIDTH // 2, 74), 84, GOLD)
-        self.items.draw(surface)
-        track = self.app.audio.current
-        hint = f"Now playing: {track[:40]}   F6 mute  F7 prev  F8 next" if track else \
-            "Add your own music in Settings > Audio"
-        text.draw(surface, hint, (C.WIDTH // 2, C.HEIGHT - 14), 18, DIM)
-        text.draw(surface, "build " + version.BUILD, (C.WIDTH - 6, 6), 16, DIM, anchor="topright")
+        draw_home(surface, self.app, self.frame, self.items, "MAIN MENU")
 
 
 class UpdateScreen(Scene):
@@ -309,8 +325,11 @@ class MenuPage(Scene):
     def __init__(self, app, title, items, back, hint=""):
         super().__init__(app)
         self.title, self.back, self.hint = title, back, hint
-        items = items + [Item("BACK", back)]
-        self.items = ItemList(app, items, top=150, spacing=32, width=300)
+        self.items = home_items(app, items + [Item("BACK", back)])
+        self.frame = 0
+
+    def update(self):
+        self.frame += 1
 
     def handle(self, event):
         if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
@@ -319,12 +338,8 @@ class MenuPage(Scene):
             self.items.handle(event)
 
     def draw(self, surface):
-        backdrop(surface)
-        text.draw(surface, "MONO BRAWL", (C.WIDTH // 2, 40), 34, DIM)
-        text.draw(surface, self.title, (C.WIDTH // 2, 88), 58, GOLD)
-        self.items.draw(surface)
-        if self.hint:
-            text.draw(surface, self.hint, (C.WIDTH // 2, C.HEIGHT - 16), 18, DIM)
+        draw_home(surface, self.app, self.frame, self.items, "MAIN MENU  >  " + self.title,
+                  self.hint or None)
 
 
 class StageSelect(Scene):
@@ -390,6 +405,7 @@ class SettingsScreen(Scene):
         self.show = show or app.go
         self.leave = leave
         self.category = category
+        self.frame = 0
         self.picker = FilePicker(app)
         o = app.options
 
@@ -412,8 +428,11 @@ class SettingsScreen(Scene):
             items = [Item(f"{name}  >", page(name)) for name in self.CATEGORIES]
             items.append(Item("CONTROLS  >",
                               lambda: self.show(ControlsScreen(app, self.show, self.leave))))
-            self.items = ItemList(app, items + [Item("BACK", self.back)],
-                                  top=130, spacing=32, width=300)
+            items.append(Item("BACK", self.back))
+            if leave:  # over a fight: the plain look
+                self.items = ItemList(app, items, top=130, spacing=32, width=300)
+            else:
+                self.items = home_items(app, items)
             return
         items = {
             "DISPLAY": [flag("Full screen", "fullscreen")],
@@ -491,6 +510,7 @@ class SettingsScreen(Scene):
         self.picker.open("Choose music", self.app.add_music, many=True)
 
     def update(self):
+        self.frame += 1
         self.picker.update()
 
     def open_folder(self):
@@ -522,6 +542,10 @@ class SettingsScreen(Scene):
         self.picker.close()
 
     def draw(self, surface):
+        if self.category is None and not self.leave:
+            draw_home(surface, self.app, self.frame, self.items, "MAIN MENU  >  SETTINGS",
+                      "Pick a category.")
+            return
         backdrop(surface)
         title = "SETTINGS" if not self.category else f"SETTINGS  >  {self.category}"
         text.draw(surface, title, (C.WIDTH // 2, 30), 38, GOLD)

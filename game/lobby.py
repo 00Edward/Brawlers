@@ -337,7 +337,7 @@ class HostMenu(MenuPage):
     """LAN > HOST: a free-for-all Spar or a Match with rounds."""
 
     def __init__(self, app):
-        super().__init__(app, "HOST", [
+        super().__init__(app, "LAN  >  HOST", [
             Item("SPAR", lambda: app.go(RoomLobby(app, "spar"))),
             Item("MATCH", lambda: app.go(RoomLobby(app, "match"))),
         ], lambda: app.go(LanMenu(app)),
