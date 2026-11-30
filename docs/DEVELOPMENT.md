@@ -81,7 +81,11 @@ changes**, so mismatched versions are refused instead of misbehaving.
   `test_no_endless_lock_from_mashing` checks this; run it after changing frame
   data.
 - **Stages:** edit `LEVELS` in `game/levels.py`. Platforms are `(x, y, width)`
-  on the 640x360 canvas; the floor is at `GROUND_Y`.
+  on the 640x360 canvas; the floor is at `GROUND_Y`. Add `"ground": (left,
+  right)` to make the floor stop short of the walls so fighters can fall off
+  (see the Island); `RING_OUT_DAMAGE` in `config.py` sets the cost of a fall
+  (100 makes it an instant knockout). Each stage needs a drawing in
+  `THEMES` in `game/render.py`.
 - **Art:** the fighters are posed in `game/sprites.py`. To use image sprites,
   replace `SpriteSet`.
 - **New callouts:** add an entry to `CALLOUTS` in `game/scenes.py` and to

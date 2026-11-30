@@ -19,7 +19,7 @@ INVULNERABLE = ("down", "getup", "ko")
 LEAPS = tuple(C.AIR_ATTACKS.values())
 GRAVITY_EVENTS = {"jump_punch": "gravity_punch", "flying_kick": "gravity_kick"}
 PHASES = ("intro", "fight", "round_over", "match_over")
-EVENTS = ("punch", "kick", "roundhouse", "sweep",
+EVENTS = ("splash", "ring_out", "punch", "kick", "roundhouse", "sweep",
           "jump_punch", "flying_kick", "smash",
           "gravity_punch", "gravity_kick", "hit", "block", "jump", "dash", "ko", "round", "fight")
 
@@ -33,7 +33,7 @@ class Fighter:
     # Everything the renderer and the LAN client need to know.
     SYNCED = ("x", "y", "vx", "vy", "facing", "health", "state", "timer",
               "on_ground", "wins", "dashes", "dash_cooldown",
-              "air_cooldown", "flash", "gravity_flash")
+              "air_cooldown", "flash", "gravity_flash", "safe")
 
     def __init__(self, x, facing):
         self.wins = 0
@@ -59,6 +59,7 @@ class Fighter:
         self.dash_cooldown = 0
         self.air_cooldown = 0
         self.flash = 0       # frames left of the red "that hurt" flash
+        self.safe = 0        # frames of protection left after falling in the sea
         self.charge_timer = 0
         self.power = 0.0     # 0-1, how far away the current leap started
         self.leap_left = 0.0  # pixels the leap may still travel
@@ -124,6 +125,15 @@ class Match:
     def platforms(self):
         return LEVELS[self.level]["platforms"]
 
+    @property
+    def ground(self):
+        """(left, right) of the floor."""
+        return LEVELS[self.level].get("ground", (0, C.WIDTH))
+
+    def over_ground(self, x):
+        left, right = self.ground
+        return left <= x <= right
+
     def start_round(self):
         spawns = LEVELS[self.level]["spawns"]
         self.fighters[0].reset(spawns[0], 1)
@@ -151,6 +161,9 @@ class Match:
             fighter.prev_input = inputs[i]
             self._physics(fighter)
         self._push_apart()
+        for i, fighter in enumerate(self.fighters):
+            if fighter.y > C.HEIGHT + 40 and fighter.state != "ko":
+                self._ring_out(i)
 
         if self.phase == "intro":
             if self.phase_timer >= C.INTRO_FRAMES:
@@ -196,6 +209,8 @@ class Match:
             f.air_cooldown -= 1
         if f.flash:
             f.flash -= 1
+        if f.safe:
+            f.safe -= 1
 
         if f.state == "ko":
             self._slow(f)
@@ -392,7 +407,9 @@ class Match:
 
     # ---------------------------------------------------------------- physics
     def _physics(self, f):
-        old_y = f.y
+        old_x, old_y = f.x, f.y
+        if f.state == "ko" and f.y >= C.HEIGHT + 40:
+            return  # sunk
         if f.state in LEAPS:
             self._fly(f)
         elif f.state == "dash":
@@ -420,8 +437,17 @@ class Match:
                     if old_y <= py <= f.y and f.x + half > px and f.x - half < px + width:
                         f.y, landed = float(py), True
                         break
-            if not landed and f.y >= C.GROUND_Y:
+            # The floor only holds you while your middle is over it.
+            if not landed and f.y >= C.GROUND_Y and old_y <= C.GROUND_Y \
+                    and self.over_ground(f.x):
                 f.y, landed = float(C.GROUND_Y), True
+        # Below the floor, the island's sides are solid rock.
+        left, right = self.ground
+        if f.y > C.GROUND_Y + 1 and f.x + half > left and f.x - half < right:
+            f.x = left - half if old_x < (left + right) / 2 else right + half
+            f.vx = 0.0
+            if f.state in LEAPS:
+                f.leap_left = 0.0
         if landed:
             f.vy = 0.0
             if f.state in ("jump", "fall"):
@@ -477,7 +503,7 @@ class Match:
         for i, attacker in enumerate(self.fighters):
             defender = self.fighters[1 - i]
             box = attacker.hitbox()
-            if box and defender.state not in INVULNERABLE \
+            if box and defender.state not in INVULNERABLE and not defender.safe \
                     and overlaps(box, defender.hurtbox()):
                 hits.append((attacker, defender, C.ATTACKS[attacker.state], box))
         for attacker, defender, attack, box in hits:
@@ -534,6 +560,29 @@ class Match:
                 defender.vy = -3.0
 
     # ----------------------------------------------------------------- rounds
+    def _ring_out(self, i):
+        """Fell into the sea: lose some health and drop back onto the island."""
+        f = self.fighters[i]
+        self.events.append(("splash", max(10, min(C.WIDTH - 10, f.x)), C.WATER_Y))
+        hurt = self.phase == "fight" and not (self.practice and i == 0)
+        if hurt:
+            f.health = max(0, f.health - C.RING_OUT_DAMAGE)
+        f.forget_combo()
+        f.vx = f.vy = 0.0
+        f.leap_left, f.diving, f.dive_through = 0.0, False, False
+        f.drop_timer = 0
+        if f.health == 0:
+            f.set_state("ko")
+            f.y = C.HEIGHT + 40.0  # stays under the water
+            self.events.append(("ko", f.x, C.WATER_Y))
+            return
+        self.events.append(("ring_out", f.x, C.WATER_Y))
+        f.x = float(LEVELS[self.level]["spawns"][i])
+        f.y = float(C.RESPAWN_Y)
+        f.on_ground = False
+        f.set_state("fall")
+        f.safe = C.SAFE_FRAMES
+
     def _respawn_dummy(self):
         player, dummy = self.fighters
         if dummy.state == "ko" and dummy.timer >= C.RESPAWN_FRAMES:
@@ -587,12 +636,13 @@ class Match:
         rows = []
         for row in data["fighters"]:
             (x, y, vx, vy, facing, health, state, timer, ground, wins, dashes, cooldown,
-             air, flash, gravity) = row
+             air, flash, gravity, safe) = row
             if state not in STATES or facing not in (-1, 1):
                 raise ValueError("bad fighter")
             rows.append((float(x), float(y), float(vx), float(vy), facing,
                          int(health), state, int(timer), bool(ground), int(wins),
-                         int(dashes), int(cooldown), int(air), int(flash), bool(gravity)))
+                         int(dashes), int(cooldown), int(air), int(flash), bool(gravity),
+                         int(safe)))
         if len(rows) != 2:
             raise ValueError("need two fighters")
         events = [(n, float(x), float(y)) for n, x, y in data["events"] if n in EVENTS]

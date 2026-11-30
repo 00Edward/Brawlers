@@ -72,9 +72,63 @@ def _courtyard(surface):
             surface.fill((108, 102, 94), (x, y, 1, 12))
 
 
+SEA = (66, 118, 146)
+SEA_LIGHT = (130, 176, 190)
+
+
+def _island(surface):
+    rng = random.Random(4)
+    _gradient(surface, (96, 150, 176), (232, 176, 128), C.WATER_Y)
+    pygame.draw.circle(surface, (250, 214, 140), (512, 120), 38)
+    _far_sea(surface)
+    _sea(surface)
+    _island_body(surface, (204, 178, 128), (238, 214, 160), (126, 104, 92))
+    # A palm on the island
+    pygame.draw.line(surface, (104, 80, 64), (468, C.GROUND_Y), (490, 236), 6)
+    for dx, dy in ((-34, 10), (-24, -10), (30, -8), (36, 12), (4, -18)):
+        pygame.draw.line(surface, (74, 128, 88), (490, 236), (490 + dx, 236 + dy), 5)
+    for _ in range(14):
+        x = rng.randrange(140, 500)
+        surface.fill((222, 196, 146), (x, C.GROUND_Y + 6 + rng.randrange(6), 3, 2))
+
+
+def _far_sea(surface, alpha=255):
+    """The sea out to the horizon, with distant islands sitting on it."""
+    layer = pygame.Surface((C.WIDTH, C.HEIGHT), pygame.SRCALPHA)
+    layer.fill((112, 158, 176), (0, 288, C.WIDTH, C.WATER_Y - 288))
+    for y in range(292, C.WATER_Y, 6):
+        for x in range((y * 5) % 40, C.WIDTH, 40):
+            layer.fill((150, 190, 200), (x, y, 10, 1))
+    for x, width, height in ((-30, 150, 26), (430, 120, 18), (560, 110, 30)):
+        pygame.draw.ellipse(layer, (88, 116, 120), (x, 288 - height // 2, width, height))
+    layer.fill((112, 158, 176), (0, 288, C.WIDTH, 1))
+    layer.set_alpha(alpha)
+    surface.blit(layer, (0, 0))
+
+
+def _sea(surface):
+    surface.fill(SEA, (0, C.WATER_Y, C.WIDTH, C.HEIGHT - C.WATER_Y))
+    for y in range(C.WATER_Y + 4, C.HEIGHT, 7):
+        for x in range((y * 7) % 30, C.WIDTH, 30):
+            surface.fill(SEA_LIGHT, (x, y, 12, 1))
+    surface.fill(SEA_LIGHT, (0, C.WATER_Y, C.WIDTH, 2))
+
+
+def _island_body(surface, floor, edge, rock):
+    left, right = LEVELS[2]["ground"]
+    pygame.draw.polygon(surface, rock, ((left, C.GROUND_Y), (right, C.GROUND_Y),
+                                       (right - 14, C.HEIGHT), (left + 14, C.HEIGHT)))
+    surface.fill(floor, (left, C.GROUND_Y, right - left, 12))
+    surface.fill(edge, (left, C.GROUND_Y, right - left, 4))
+    for i in range(6):  # foam where the rock meets the sea
+        surface.fill((236, 240, 236), (left + 4 - i * 3, C.WATER_Y + i, 8, 1))
+        surface.fill((236, 240, 236), (right - 12 + i * 3, C.WATER_Y + i, 8, 1))
+
+
 THEMES = {
     "rooftops": (_rooftops, (150, 108, 92), (220, 176, 128)),
     "courtyard": (_courtyard, (128, 86, 66), (196, 146, 98)),
+    "island": (_island, (128, 96, 70), (204, 160, 108)),
 }
 
 
@@ -85,7 +139,14 @@ def build_stage(level, backdrop=None):
     painter, body, edge = THEMES[LEVELS[level]["theme"]]
     shade = (72, 48, 56)
     photo = backdrops.stage(backdrop)
-    if photo:
+    island = "ground" in LEVELS[level]
+    if photo and island:
+        toned, floor, edge, body, shade = photo
+        surface.blit(toned, (0, 0))
+        _far_sea(surface, 215)
+        _sea(surface)
+        _island_body(surface, floor, edge, shade)
+    elif photo:
         toned, floor, edge, body, shade = photo
         surface.blit(toned, (0, 0))
         ground = pygame.Surface((C.WIDTH, C.HEIGHT - C.GROUND_Y))
@@ -122,7 +183,7 @@ class MatchView:
         self.lightning = len(LIGHTNING)  # frames since the strike; done
         self.quake = 0                   # frames of heavy rumble left
         self.lightning_color = LIGHTNING_COLOR
-        self.popup = None                # [words, age]
+        self.popup = None                # [words, age, colour]
         self.popup_sparks = []
         self.trail = [float(C.MAX_HEALTH)] * 2
         self.frame = 0
@@ -136,6 +197,11 @@ class MatchView:
             elif name == "smash":
                 self.lightning_color = LIGHTNING_COLOR
                 self.burst(x, y)
+            elif name == "splash":
+                self.splash(x, y)
+            elif name == "ring_out":
+                self.popup = [("RING OUT!"), 0, (30, 90, 150, 215)]
+                self.popup_sparks = []
             elif name in CALLOUT_TEXT:  # follows its own "smash"
                 self.gravity_burst(CALLOUT_TEXT[name], x, y)
             elif name == "round":
@@ -155,6 +221,17 @@ class MatchView:
         self.quake = QUAKE_FRAMES
         self.shake = 0  # the rumble replaces the ordinary jolt
 
+    def splash(self, x, y):
+        """Water thrown up where someone fell in."""
+        for _ in range(36):
+            self.particles.append([x + random.uniform(-10, 10), y,
+                                   random.uniform(-2.5, 2.5), random.uniform(-9.0, -3.0),
+                                   random.randrange(22, 40),
+                                   random.choice(((236, 244, 250), (170, 214, 232),
+                                                  (120, 180, 210)))])
+        self.rings.append([x, y, 0])
+        self.shake = max(self.shake, 6)
+
     def gravity_burst(self, words, x, y):
         """Violet lightning, debris raining down, and the name of the move."""
         self.lightning_color = GRAVITY_LIGHTNING
@@ -164,7 +241,7 @@ class MatchView:
                                    random.uniform(-1.5, 1.5), random.uniform(1.0, 6.0),
                                    random.randrange(20, 40), random.choice(violet)])
         self.rings.append([x, y, -4])
-        self.popup = [words, 0]
+        self.popup = [words, 0, (92, 36, 170, 215)]
         self.popup_sparks = []
         for _ in range(70):
             angle, speed = random.uniform(0, math.tau), random.uniform(3.0, 11.0)
@@ -175,7 +252,7 @@ class MatchView:
     def _popup(self, surface):
         if not self.popup:
             return
-        words, age = self.popup
+        words, age, color = self.popup
         for x, y, _, _, life, color in self.popup_sparks:
             size = 2 + min(4, life // 8)
             pygame.draw.polygon(surface, color, ((x, y - size), (x + size, y),
@@ -190,7 +267,7 @@ class MatchView:
             reach = (1.0 if i % 2 else 0.62)
             star.append((middle[0] + math.cos(angle) * 208 * reach,
                          middle[1] + math.sin(angle) * 34 * reach))
-        pygame.draw.polygon(image, (92, 36, 170, 215), star)
+        pygame.draw.polygon(image, color, star)
         text.draw(image, words, middle, 52,
                   (255, 255, 255) if age // 4 % 2 == 0 else (150, 235, 255))
         image = pygame.transform.scale(image, (round(420 * scale), round(70 * scale)))
@@ -247,6 +324,8 @@ class MatchView:
         for i, fighter in enumerate(match.fighters):
             self._shadow(world, match, fighter)
         for i, fighter in enumerate(match.fighters):
+            if fighter.safe and fighter.safe // 4 % 2 == 0:
+                continue  # blinking: just came back from the sea
             attack = C.ATTACKS.get(fighter.state)
             index = sprites.frame_index(fighter.state, fighter.timer, attack)
             # Solid red at first, then blinking.
@@ -308,10 +387,12 @@ class MatchView:
                                  (start - facing * 34, y - height), 3)
 
     def _shadow(self, surface, match, fighter):
-        floor = C.GROUND_Y
+        floor = C.GROUND_Y if match.over_ground(fighter.x) else C.HEIGHT * 2
         for x, y, width in match.platforms:
             if x - 8 <= fighter.x <= x + width + 8 and fighter.y <= y < floor:
                 floor = y
+        if floor > C.HEIGHT or fighter.y > floor:
+            return
         size = max(12, 40 - int(floor - fighter.y) // 5)
         shade = pygame.Surface((size, 6), pygame.SRCALPHA)
         pygame.draw.ellipse(shade, (20, 10, 30, 90), shade.get_rect())

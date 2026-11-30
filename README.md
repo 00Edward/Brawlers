@@ -128,6 +128,7 @@ The full move list, with damage numbers, is in
 
 | Mode | What it is |
 |---|---|
+| **Stages** | **Rooftops** and **Courtyard** are walled in. On **Island** you can be knocked into the sea for a RING OUT. |
 | **Practice** | You against a dummy that stands still and respawns after a knockout. No timer, no rounds. A short voiced dialogue scene plays first (you can skip it). |
 | **Host LAN Game** | Host a match for a friend on the same home network. You play Black. |
 | **Join LAN Game** | Join a friend's match. You play White. |

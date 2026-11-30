@@ -101,6 +101,30 @@ flashes like lightning and rumbles, and the victim flashes red.
 | Jump | **W**. Avoids sweeps. |
 | Move | Leaping attacks fly to where you *were* when they started, so moving or jumping makes them miss. |
 
+## Stages
+
+Pick a stage before each fight. The stage decides where the platforms are; the
+background is a random photo (see [Customizing](CUSTOMIZING.md#backdrop-photos)).
+
+| Stage | Layout |
+|---|---|
+| **Rooftops** | Wall to wall floor, two low platforms and one high one in the middle |
+| **Courtyard** | Wall to wall floor, one low platform in the middle and two high ones at the sides |
+| **Island** | An island in the sea with open water on both sides. One high platform over the middle and two small ones out over the water. |
+
+### Falling off the Island
+
+Walk, dash, leap or get knocked past either end of the island and you fall into
+the sea: a **RING OUT**.
+
+- You lose **25 health** and drop back onto the island at your starting spot.
+- For 1.5 seconds after coming back you blink and **cannot be hurt**.
+- If the fall takes your last health, it is a knockout and you lose the round.
+- In Practice you fall for free; the dummy loses health like normal.
+- Below the floor the island's sides are solid rock, so once you drop below the
+  edge you cannot climb back. A dash or leap while still above the floor can
+  save you. The small platforms over the water are a risky place to stand.
+
 ## Rounds and winning
 
 - A match is **first to 2 round wins** (1 to 3 in Settings), with a 99 second

@@ -111,7 +111,7 @@ class Movement(unittest.TestCase):
         self.assertGreaterEqual(b.x - a.x, C.BODY_W - 0.01)
 
     def test_every_platform_is_reachable_and_holds(self):
-        for level in (0, 1):
+        for level in range(len(sim.LEVELS)):
             match = sim.Match(level)
             for px, py, width in match.platforms:
                 below = [y for x, y, w in match.platforms if y > py] + [C.GROUND_Y]
@@ -490,6 +490,113 @@ class Combat(unittest.TestCase):
         self.assertLess(a.health, C.MAX_HEALTH)
 
 
+ISLAND = 2
+
+
+class Island(unittest.TestCase):
+    def walk_off(self, match, player=0, frames=200):
+        f = match.fighters[player]
+        mask = sim.LEFT if player == 0 else sim.RIGHT
+        events = []
+        for _ in range(frames):
+            inputs = (mask, 0) if player == 0 else (0, mask)
+            events += run(match, 1, *inputs)
+            if "splash" in events:
+                break
+        return f, events
+
+    def test_walking_off_the_edge_falls_in_the_sea(self):
+        match = fighting_match(ISLAND)
+        f, events = self.walk_off(match)
+        self.assertIn("splash", events)
+        self.assertIn("ring_out", events)
+        self.assertEqual(f.health, C.MAX_HEALTH - C.RING_OUT_DAMAGE)
+        self.assertEqual((f.x, f.y, f.state), (sim.LEVELS[ISLAND]["spawns"][0],
+                                               float(C.RESPAWN_Y), "fall"))
+        run(match, 60)
+        self.assertEqual((f.y, f.on_ground), (C.GROUND_Y, True))
+
+    def test_standing_on_the_edge_is_fine(self):
+        match = fighting_match(ISLAND)
+        f = match.fighters[0]
+        left, right = match.ground
+        f.x = left + 2.0
+        run(match, 60)
+        self.assertEqual((f.y, f.on_ground), (C.GROUND_Y, True))
+
+    def test_no_damage_until_safe_again(self):
+        match = fighting_match(ISLAND)
+        a, b = match.fighters
+        b, _ = self.walk_off(match, player=1)
+        self.assertGreater(b.safe, 0)
+        run(match, 40)  # landed on the island
+        health = b.health
+        a.x = b.x - 40
+        a.facing = 1
+        a.state, a.timer, a.has_hit = "kick", C.ATTACKS["kick"]["startup"], False
+        match._resolve_hits()
+        self.assertEqual(b.health, health)
+        run(match, b.safe + 1)
+        a.x = b.x - 40
+        a.state, a.timer, a.has_hit = "kick", C.ATTACKS["kick"]["startup"], False
+        match._resolve_hits()
+        self.assertLess(b.health, health)
+
+    def test_a_fall_can_knock_out_and_win_the_round(self):
+        match = fighting_match(ISLAND, rounds_to_win=1)
+        f = match.fighters[0]
+        f.health = C.RING_OUT_DAMAGE
+        f, events = self.walk_off(match)
+        self.assertIn("ko", events)
+        self.assertEqual(f.state, "ko")
+        run(match, C.ROUND_OVER_FRAMES + 5)
+        self.assertEqual((match.phase, match.winner), ("match_over", 1))
+
+    def test_the_island_sides_are_solid_below_the_floor(self):
+        match = fighting_match(ISLAND)
+        f = match.fighters[0]
+        left, _ = match.ground
+        f.x, f.y, f.on_ground = left - 30.0, C.GROUND_Y + 10.0, False
+        run(match, 4, sim.RIGHT)
+        self.assertLessEqual(f.x, left - C.BODY_W / 2)
+
+    def test_knocked_off_by_a_hit(self):
+        match = fighting_match(ISLAND)
+        a, b = match.fighters
+        right = match.ground[1]
+        b.x, a.x = right - 5.0, right - 50.0
+        events = run(match, 1, sim.KICK) + run(match, 120)
+        self.assertIn("splash", events)
+        self.assertEqual(b.health, C.MAX_HEALTH - C.ATTACKS["kick"]["damage"]
+                         - C.RING_OUT_DAMAGE)
+
+    def test_practice_player_falls_for_free_and_dummy_comes_back(self):
+        match = sim.Match(ISLAND, practice=True)
+        f, events = self.walk_off(match)
+        self.assertIn("splash", events)
+        self.assertEqual(f.health, C.MAX_HEALTH)
+        dummy = match.fighters[1]
+        dummy.health = 5
+        dummy, events = self.walk_off(match, player=1)
+        self.assertEqual(dummy.state, "ko")
+        run(match, C.RESPAWN_FRAMES + 2)
+        self.assertEqual((dummy.state, dummy.health), ("idle", C.MAX_HEALTH))
+
+    def test_walled_stages_are_unchanged(self):
+        for level in (0, 1):
+            match = fighting_match(level)
+            f = match.fighters[0]
+            run(match, 300, sim.LEFT)
+            self.assertEqual((f.x, f.y), (C.BODY_W / 2, C.GROUND_Y))
+
+    def test_snapshot_carries_the_protection(self):
+        match = fighting_match(ISLAND)
+        match.fighters[0].safe = 33
+        copy = sim.Match(ISLAND)
+        copy.apply_snapshot(json.loads(json.dumps(match.snapshot())))
+        self.assertEqual(copy.fighters[0].safe, 33)
+
+
 class Rounds(unittest.TestCase):
     def test_knockouts_win_the_match(self):
         match = fighting_match(rounds_to_win=2)
@@ -666,7 +773,8 @@ class Screens(unittest.TestCase):
         for scene in (menus.MainMenu(app), menus.StageSelect(app, lambda i: None),
                       menus.SettingsScreen(app), menus.ControlsScreen(app),
                       menus.Notice(app, "X"), fight.LocalFight(app, 1),
-                      fight.PracticeFight(app, 0)):
+                      fight.PracticeFight(app, 0), fight.PracticeFight(app, 2),
+                      fight.LocalFight(app, 2)):
             app.go(scene)
             app.frame()
 

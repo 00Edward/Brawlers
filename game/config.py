@@ -97,8 +97,13 @@ COMBO_WINDOW = 18  # frames after a punch in which the next press still counts
 INTRO_FRAMES = 100
 ROUND_OVER_FRAMES = 150
 RESPAWN_FRAMES = 90  # practice dummy, after a knockout
+# Falling off the island
+WATER_Y = 338          # the sea's surface
+RING_OUT_DAMAGE = 25   # 100 would make a fall an instant knockout
+RESPAWN_Y = 110        # dropped back in from here (feet)
+SAFE_FRAMES = 90       # cannot be hurt for this long after coming back
 
 # LAN
 GAME_PORT = 50707
 DISCOVERY_PORT = 50708
-PROTOCOL_VERSION = 6
+PROTOCOL_VERSION = 7

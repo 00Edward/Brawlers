@@ -171,18 +171,24 @@ class StageSelect(Scene):
         self.index = 0
         # The layouts over a sample photo; each fight gets a random one.
         photos = backdrops.names()
+        count, gap = len(LEVELS), 24
+        width = min(256, (C.WIDTH - 64 - gap * (count - 1)) // count)
+        height = width * 9 // 16
+        left = (C.WIDTH - (width * count + gap * (count - 1))) // 2
         self.previews = [pygame.transform.smoothscale(
-            render.build_stage(i, photos[i * 7 % len(photos)] if photos else None), (256, 144))
-            for i in range(len(LEVELS))]
+            render.build_stage(i, photos[i * 7 % len(photos)] if photos else None),
+            (width, height)) for i in range(count)]
         self.random_note = bool(photos)
-        self.rects = [pygame.Rect(48 + i * 288, 108, 256, 144) for i in range(len(LEVELS))]
+        self.rects = [pygame.Rect(left + i * (width + gap), 108, width, height)
+                      for i in range(count)]
 
     def handle(self, event):
         if event.type == pygame.KEYDOWN:
             if event.key == pygame.K_ESCAPE:
                 self.app.go(MainMenu(self.app))
             elif event.key in (pygame.K_LEFT, pygame.K_a, pygame.K_RIGHT, pygame.K_d):
-                self.index = (self.index + 1) % len(LEVELS)
+                step = -1 if event.key in (pygame.K_LEFT, pygame.K_a) else 1
+                self.index = (self.index + step) % len(LEVELS)
                 self.app.audio.sfx("menu")
             elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
                 self.chosen(self.index)
