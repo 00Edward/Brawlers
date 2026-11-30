@@ -10,7 +10,7 @@ from . import room as rooms, version
 from .fight import ClientFight, HostFight
 from .levels import LEVELS
 from .menus import (CREAM, DIM, GOLD, Item, ItemList, MainMenu, MenuPage, Notice, Scene,
-                    StageSelect, backdrop)
+                    StageSelect, backdrop, expander)
 
 
 class RoomLobby(Scene):
@@ -324,22 +324,25 @@ class JoinScreen(Scene):
 
 
 class LanMenu(MenuPage):
-    """LAN: join someone's room, or host one."""
+    """LAN: join someone's room, or host one (HOST drops down SPAR and MATCH)."""
 
-    def __init__(self, app):
+    def __init__(self, app, host_open=False):
         super().__init__(app, "LAN", [
             Item("JOIN", lambda: app.go(JoinScreen(app))),
-            Item("HOST  >", lambda: app.go(HostMenu(app))),
-        ], lambda: app.go(MainMenu(app)),
-            hint="Both PCs must be on the same home network.")
+            expander("HOST", lambda: [
+                Item("SPAR", lambda: app.go(RoomLobby(app, "spar"))),
+                Item("MATCH", lambda: app.go(RoomLobby(app, "match"))),
+            ]),
+        ], lambda: app.go(MainMenu(app)), hint=self.hint_line)
+        if host_open:  # coming back from a room: HOST is still open
+            self.open = 1
+            self.rebuild()
+            self.items.index = 1
+
+    def hint_line(self):
+        if self.open is not None:
+            return "Spar: no rounds, knockouts are counted.  Match: rounds and a winner."
+        return "Both PCs must be on the same home network."
 
 
-class HostMenu(MenuPage):
-    """LAN > HOST: a free-for-all Spar or a Match with rounds."""
-
-    def __init__(self, app):
-        super().__init__(app, "LAN  >  HOST", [
-            Item("SPAR", lambda: app.go(RoomLobby(app, "spar"))),
-            Item("MATCH", lambda: app.go(RoomLobby(app, "match"))),
-        ], lambda: app.go(LanMenu(app)), depth=2,
-hint="Spar: no rounds, knockouts are counted.  Match: rounds and a winner.")
+HostMenu = lambda app: LanMenu(app, host_open=True)  # noqa: E731  (old name, same place)

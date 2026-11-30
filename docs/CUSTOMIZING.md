@@ -6,8 +6,11 @@
 
 Open **SETTINGS** from the main menu, or press **Esc** during a fight and choose
 **Settings**. Settings are grouped into **DISPLAY**, **AUDIO**, **MATCH RULES**,
-**CONTROLS** and **FIGHTER COLOUR**, all shown on the main menu screen itself;
-Esc goes back up a level. Long pages turn like a slot wheel: the chosen line is
+**CONTROLS** and **FIGHTER COLOUR**, all shown on the main menu screen itself.
+Choosing a category drops its settings down as bubbles below it, and the other
+categories step aside; **Esc** or the **BACK** line closes the drop-down, and
+pressing it again leaves Settings. **LAN > HOST** works the same way, dropping
+down **SPAR** and **MATCH**. Long pages turn like a slot wheel: the chosen line is
 in the middle and the others shrink and fade above and below it. Changes are saved straight away to
 `settings.json` in the game folder. Delete that file to go back to the defaults.
 

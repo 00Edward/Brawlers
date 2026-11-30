@@ -1075,14 +1075,16 @@ class Screens(unittest.TestCase):
             self.assertIsInstance(scene.overlay, menus.SettingsScreen)
             frozen = scene.match.snapshot()["fighters"]
             # into Controls, rebind player 1 punch, and back out twice
-            scene.overlay.items.index = [i.text() for i in scene.overlay.items.items].index("CONTROLS  >")
-            self.key(app, pygame.K_RETURN)
-            self.assertIsInstance(scene.overlay, menus.ControlsScreen)
-            scene.overlay.waiting = (0, "punch")
+            page = scene.overlay
+            page.items.index = [i.text() for i in page.items.items].index("CONTROLS  >")
+            self.key(app, pygame.K_RETURN)  # drops the controls down
+            self.assertEqual(page.section(), "CONTROLS")
+            page.controls.waiting = (0, "punch")
             self.key(app, pygame.K_o, "o")
             app.frame()
-            self.key(app, pygame.K_ESCAPE)
-            self.assertIsInstance(scene.overlay, menus.SettingsScreen)
+            self.key(app, pygame.K_ESCAPE)  # closes the drop-down
+            self.assertIs(scene.overlay, page)
+            self.assertIsNone(page.section())
             app.frame()
             self.key(app, pygame.K_ESCAPE)
             self.assertIsNone(scene.overlay)

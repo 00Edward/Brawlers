@@ -66,26 +66,24 @@ class MuteButton:
 def _icon(surface, kind, rect, color):
     """Little media icons: mute (speaker with a cross), volume (speaker with
     waves), previous and next track."""
-    x, y = rect.x + 3, rect.centery
+    x, y = rect.centerx - 6, rect.centery  # every icon is 12 pixels wide
     if kind in ("mute", "volume"):
         pygame.draw.rect(surface, color, (x, y - 2, 3, 5))
         pygame.draw.polygon(surface, color, ((x + 2, y - 2), (x + 6, y - 6), (x + 6, y + 6), (x + 2, y + 2)))
         if kind == "mute":
-            pygame.draw.line(surface, color, (x + 8, y - 3), (x + 12, y + 3), 2)
-            pygame.draw.line(surface, color, (x + 8, y + 3), (x + 12, y - 3), 2)
+            pygame.draw.line(surface, color, (x + 8, y - 3), (x + 11, y + 3), 2)
+            pygame.draw.line(surface, color, (x + 8, y + 3), (x + 11, y - 3), 2)
         else:
             arc = pygame.Rect(0, 0, 10, 10)
-            arc.center = (x + 7, y)
+            arc.center = (x + 6, y)
             pygame.draw.arc(surface, color, arc, -1.0, 1.0, 2)
-    else:
-        step = -1 if kind == "previous" else 1
-        tip = x + (1 if step < 0 else 10)
-        base = x + (7 if step < 0 else 4)
-        for shift in (0, 5 * step):
-            pygame.draw.polygon(surface, color, ((base + shift, y - 4), (base + shift, y + 4),
-                                                 (tip + shift - 3 * step, y)))
-        bar_x = x if step < 0 else x + 12
-        pygame.draw.line(surface, color, (bar_x, y - 4), (bar_x, y + 4), 2)
+    else:  # two triangles and a bar, mirrored for previous
+        def at(px):
+            return x + (px if kind == "next" else 11 - px)
+        for left in (0, 5):
+            pygame.draw.polygon(surface, color, ((at(left), y - 4), (at(left), y + 4),
+                                                 (at(left + 4), y)))
+        pygame.draw.line(surface, color, (at(10), y - 4), (at(10), y + 4), 2)
 
 
 MUSIC_BUTTONS = (("mute", "F6"), ("previous", "F7"), ("next", "F8"))
@@ -103,7 +101,7 @@ def draw_music_bar(surface, app):
     rects = {}
     for action, key in MUSIC_BUTTONS:
         kind = ("volume" if app.audio.muted else "mute") if action == "mute" else action
-        rect = pygame.Rect(x, y, 18, 14)
+        rect = pygame.Rect(x, y, 20, 14)
         pygame.draw.rect(surface, (30, 16, 32), rect, border_radius=3)
         _icon(surface, kind, rect, GOLD)
         key_rect = text.draw(surface, key, (rect.right + 3, rect.centery), 14, DIM, anchor="midleft")
@@ -113,10 +111,12 @@ def draw_music_bar(surface, app):
 
 
 class Item:
-    def __init__(self, label, action=None, adjust=None):
+    def __init__(self, label, action=None, adjust=None, children=None):
         self.label = label      # text, or a function that returns text
         self.action = action    # called on Enter or click
         self.adjust = adjust    # called with -1 or +1 on Left/Right
+        self.children = children  # a function giving the choices it drops down
+        self.child = False      # shown as a bubble under the choice it came from
 
     def text(self):
         return self.label() if callable(self.label) else self.label
@@ -228,11 +228,14 @@ class ItemList:
         if not self.spinning:
             for i, item in enumerate(self.items):
                 selected = i == self.index
-                if selected:
-                    pygame.draw.rect(surface, (120, 70, 120), self.rect(i).inflate(0, -4),
-                                     border_radius=4)
-                text.draw(surface, item.text(), self.rect(i).center, self.size,
-                          GOLD if selected else CREAM)
+                rect = self.rect(i)
+                if item.child:  # a bubble dropped down from the choice above
+                    pygame.draw.rect(surface, (120, 70, 120) if selected else (66, 46, 88),
+                                     rect.inflate(-24, -6), border_radius=rect.h // 2)
+                elif selected:
+                    pygame.draw.rect(surface, (120, 70, 120), rect.inflate(0, -4), border_radius=4)
+                text.draw(surface, item.text(), rect.center,
+                          self.size - 4 if item.child else self.size, GOLD if selected else CREAM)
             return
         # Turn the wheel toward the chosen line; going round the end spins it fully.
         self.scroll += (self.index - self.scroll) * 0.3
@@ -247,7 +250,13 @@ class ItemList:
             y, scale, alpha = self.place(i)
             if alpha <= 0:
                 continue
-            size = max(10, round(self.size * scale))
+            if item.child:  # bubbles under the choice they dropped from
+                pill = pygame.Surface((self.width - 24, max(8, round(self.spacing * scale) - 6)),
+                                      pygame.SRCALPHA)
+                pygame.draw.rect(pill, (66, 46, 88, alpha), pill.get_rect(),
+                                 border_radius=pill.get_height() // 2)
+                surface.blit(pill, pill.get_rect(center=(self.center, round(y))))
+            size = max(10, round((self.size - (3 if item.child else 0)) * scale))
             label = item.text()
             line = pygame.Surface((self.width + 40, size + 8), pygame.SRCALPHA)
             text.draw(line, label, (line.get_width() // 2, line.get_height() // 2), size,
@@ -449,12 +458,6 @@ class Reel:
         if self.previous is not None:
             surface.blit(self.previous, (window.x, old_y))
         surface.blit(image, (window.x, new_y))
-        # The reel's window: darker at the top and bottom edges.
-        for band in range(10):
-            shade = pygame.Surface((window.w, 3), pygame.SRCALPHA)
-            shade.fill((30, 16, 32, 150 - band * 15))
-            surface.blit(shade, (window.x, window.y + band * 3))
-            surface.blit(shade, (window.x, window.bottom - 3 - band * 3))
         surface.set_clip(None)
 
 
@@ -530,20 +533,74 @@ class MainMenu(Scene):
 class HomePage(Scene):
     """A page of choices shown on the main menu screen itself: the caption says
     where you are and the list spins in on the reel. Over a fight (leave given)
-    it is drawn plainly so the fight stays in mind. Esc or BACK goes up a level."""
+    it is drawn plainly so the fight stays in mind.
+
+    A choice with children drops them down as bubbles right below it, and the
+    other choices step aside until you go back: Esc, or the BACK line, closes
+    the drop-down first and only then leaves the page."""
 
     def __init__(self, app, caption, items, depth=1, hint="", leave=None, back_label="BACK"):
         super().__init__(app)
         self.caption, self.hint, self.leave = caption, hint, leave
+        self.depth = depth
         self.frame = 0
         self.reel = Reel(app, depth)
-        items = items + [Item(back_label, self.back)]
+        self.base = items
+        self.open = None  # index in base of the choice whose bubbles are showing
+        for i, item in enumerate(items):
+            if item.children:
+                item.action = lambda i=i: self.toggle(i)
+        self.back_item = Item(back_label, self.back)
         if leave:
-            self.items = ItemList(app, items, top=110, spacing=30, size=26, width=320)
+            self.items = ItemList(app, [], top=110, spacing=30, size=26, width=320)
         else:
-            self.items = home_items(app, items)
+            self.items = home_items(app, [])
+        self.rebuild()
+
+    # ---- the drop-down
+    def rebuild(self):
+        if self.open is None:
+            self.items.items = self.base + [self.back_item]
+        else:
+            header = self.base[self.open]
+            bubbles = header.children()
+            for bubble in bubbles:
+                bubble.child = True
+            self.items.items = [header] + bubbles + [self.back_item]
+        self.items.index = min(self.items.index, len(self.items.items) - 1)
+
+    def toggle(self, i):
+        if self.open == i:
+            self.close_drop_down()
+            return
+        self.open = i
+        self.reel = Reel(self.app, self.depth + 1)  # spins down, with the reel sound
+        self.items.index = 1
+        self.items.scroll = 1.0
+        self.rebuild()
+
+    def close_drop_down(self):
+        index = self.open
+        self.open = None
+        self.reel = Reel(self.app, self.depth)  # slides back to the left
+        self.rebuild()
+        self.items.index = index
+        self.items.scroll = float(index)
+
+    @property
+    def open_name(self):
+        if self.open is None:
+            return None
+        return self.base[self.open].text().replace(">", "").replace("v", "").strip()
 
     def back(self):
+        """Esc and the BACK line: close the drop-down, else leave the page."""
+        if self.open is not None:
+            self.close_drop_down()
+        else:
+            self.exit()
+
+    def exit(self):
         raise NotImplementedError
 
     def capture(self, event):
@@ -564,8 +621,14 @@ class HomePage(Scene):
     def hint_text(self):
         return self.hint() if callable(self.hint) else self.hint
 
-    def draw(self, surface):
+    def caption_text(self):
         caption = self.caption() if callable(self.caption) else self.caption
+        if self.open is not None:
+            caption += "  >  " + self.open_name
+        return caption
+
+    def draw(self, surface):
+        caption = self.caption_text()
         if self.leave:
             backdrop(surface)
             text.draw(surface, caption, (C.WIDTH // 2, 40), 30, GOLD)
@@ -581,16 +644,21 @@ class HomePage(Scene):
         pass
 
 
+def expander(name, children):
+    """A choice that drops its own choices down below it."""
+    return Item(name + "  >", children=children)
+
+
 class MenuPage(HomePage):
     """A page under the main menu with a few choices."""
 
     def __init__(self, app, title, items, back, hint="", depth=1):
-        self._back = back
+        self._exit = back
         self.title = title
         super().__init__(app, "MAIN MENU  >  " + title, items, depth, hint)
 
-    def back(self):
-        self._back()
+    def exit(self):
+        self._exit()
 
 
 class StageSelect(HomePage):
@@ -602,7 +670,7 @@ class StageSelect(HomePage):
         super().__init__(app, "MAIN MENU  >  DOJO", items, depth=1,
                          hint="Pick a stage. The background is a random photo every fight.")
 
-    def back(self):
+    def exit(self):
         self.app.go(MainMenu(self.app))
 
 
@@ -640,21 +708,207 @@ class UpdateScreen(HomePage):
         elif state != "checking":
             self.updater.start()
 
-    def back(self):
+    def exit(self):
         self.app.go(MainMenu(self.app))
 
 
+# ---------------------------------------------------------------------- sections
+class ControlsSection:
+    """Every action and its key. Enter (or click) a line, then press the new key."""
+
+    TITLES = {"left": "Move left", "right": "Move right", "jump": "Jump",
+              "up": "Up / high guard", "down": "Duck", "sprint": "Sprint",
+              "punch": "Punch", "kick": "Kick", "block": "Block",
+              "push": "Push", "grab": "Grab (hold)"}
+
+    def __init__(self, app):
+        self.app = app
+        self.waiting = None  # (player, action) waiting for a new key
+
+    def items(self):
+        items = []
+        for player in range(C.LOCAL_PLAYERS):
+            prefix = f"P{player + 1} " if C.LOCAL_PLAYERS > 1 else ""
+            for action in settings.ACTIONS:
+                items.append(Item(self.label_for(player, action, prefix),
+                                  lambda p=player, a=action: self.wait_for(p, a)))
+        items.append(Item("Restore default keys", self.restore))
+        return items
+
+    def label_for(self, player, action, prefix):
+        def label():
+            if self.waiting == (player, action):
+                return f"{prefix}{self.TITLES[action]}:  press a key"
+            key = self.app.options["keys"][player][action].upper()
+            return f"{prefix}{self.TITLES[action]}:  {key}"
+        return label
+
+    def hint(self):
+        if self.waiting:
+            return "Press the new key, or Esc to cancel."
+        return "Up+Punch uppercut. In the air Duck+Punch/Kick dive bombs. Hold Grab, mash Push."
+
+    def wait_for(self, player, action):
+        self.waiting = (player, action)
+
+    def capture(self, event):
+        if not self.waiting:
+            return False
+        if event.type == pygame.KEYDOWN:
+            if event.key != pygame.K_ESCAPE:
+                self.bind(event.key)
+            self.waiting = None
+        return True
+
+    def bind(self, key):
+        """Give the waiting action this key. Whoever had it gets the old one."""
+        name = pygame.key.name(key)
+        if not name or key in RESERVED_KEYS:
+            self.app.toast("That key cannot be used")
+            return
+        player, action = self.waiting
+        keys = self.app.options["keys"]
+        old = keys[player][action]
+        for bindings in keys[:C.LOCAL_PLAYERS]:
+            for other, current in bindings.items():
+                if current == name:
+                    bindings[other] = old
+        keys[player][action] = name
+        settings.save(self.app.options)
+
+    def restore(self):
+        self.app.options["keys"] = settings.defaults()["keys"]
+        settings.save(self.app.options)
+        self.app.toast("Default keys restored")
+
+
+class ColorSection:
+    """Your fighter's colour: run through the ready-made colours, set red,
+    green and blue, or type a hex code. The fighter on the left of the main
+    menu shows it straight away."""
+
+    def __init__(self, app):
+        self.app = app
+        self.typing = None  # (what, text) while typing a number or hex code
+        app.options.setdefault("fighter_color", "")
+
+    def items(self):
+        def channel(name, index):
+            return Item(lambda: f"{name}:  < {self.rgb[index]} >", lambda: self.start_typing(index),
+                        adjust=lambda step: self.nudge(index, step * 5))
+        return [
+            Item(lambda: f"Colour:  < {self.preset_name()} >", lambda: self.next_preset(1),
+                 adjust=self.next_preset),
+            channel("Red", 0), channel("Green", 1), channel("Blue", 2),
+            Item(lambda: f"Hex:  {colors.to_hex(self.rgb)}", lambda: self.start_typing("hex")),
+            Item("Use the usual colour", self.reset),
+        ]
+
+    @property
+    def rgb(self):
+        return colors.parse(self.app.options["fighter_color"]) or sprites.COLORS[0]
+
+    def preset_name(self):
+        for name, rgb in colors.PRESETS:
+            if rgb == tuple(self.rgb):
+                return name
+        return "CUSTOM"
+
+    def next_preset(self, step):
+        choices = [rgb for _, rgb in colors.PRESETS]
+        current = tuple(self.rgb)
+        index = choices.index(current) if current in choices else -1 if step > 0 else 0
+        self.set(choices[(index + step) % len(choices)])
+
+    def set(self, rgb):
+        self.app.options["fighter_color"] = colors.to_hex(tuple(max(0, min(255, int(v))) for v in rgb))
+        settings.save(self.app.options)
+
+    def nudge(self, index, step):
+        rgb = list(self.rgb)
+        rgb[index] = max(0, min(255, rgb[index] + step))
+        self.set(rgb)
+
+    def reset(self):
+        self.app.options["fighter_color"] = ""
+        settings.save(self.app.options)
+
+    def start_typing(self, what):
+        self.typing = (what, "")
+
+    def finish_typing(self):
+        what, typed = self.typing
+        self.typing = None
+        if what == "hex":
+            rgb = colors.parse(typed)
+            if rgb:
+                self.set(rgb)
+            else:
+                self.app.toast("Type six hex digits, like FF8800")
+        elif typed:
+            rgb = list(self.rgb)
+            rgb[what] = min(255, int(typed))
+            self.set(rgb)
+
+    def hint(self):
+        if self.typing:
+            what, typed = self.typing
+            label = "Hex code" if what == "hex" else ("Red", "Green", "Blue")[what]
+            return f"{label}: {typed}_    (Enter to set, Esc to cancel)"
+        return "Left/Right to change, Enter on a line to type. Everyone sees it in LAN games."
+
+    def capture(self, event):
+        if not self.typing:
+            return False
+        if event.type != pygame.KEYDOWN:
+            return True
+        what, typed = self.typing
+        if event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+            self.finish_typing()
+        elif event.key == pygame.K_ESCAPE:
+            self.typing = None
+        elif event.key == pygame.K_BACKSPACE:
+            self.typing = (what, typed[:-1])
+        else:
+            char = event.unicode or ""
+            allowed = "0123456789abcdefABCDEF#" if what == "hex" else "0123456789"
+            limit = 7 if what == "hex" else 3
+            if char and char in allowed and len(typed) < limit:
+                self.typing = (what, typed + char)
+        return True
+
+
 class SettingsScreen(HomePage):
-    """Settings, on the main menu screen. Without a category it lists the
-    categories; with one, that category's settings on the slot wheel."""
+    """Settings, on the main menu screen. The categories drop their settings
+    down below them; with a category given, that category on its own page."""
 
     CATEGORIES = ("DISPLAY", "AUDIO", "MATCH RULES")
+    HINTS = {"DISPLAY": "F11 also switches full screen.",
+             "AUDIO": "The music buttons and their keys are at the top left.",
+             "MATCH RULES": "Changes apply from the next match."}
 
     def __init__(self, app, show=None, leave=None, category=None):
+        self.app = app
         self.show = show or app.go
         self.category = category
         self.picker = FilePicker(app)
-        o = app.options
+        self.controls = ControlsSection(app)
+        self.colour = ColorSection(app)
+        if category is None:
+            items = [expander(name, lambda name=name: self.section_items(name))
+                     for name in self.CATEGORIES]
+            items.append(expander("CONTROLS", self.controls.items))
+            items.append(expander("FIGHTER COLOUR", self.colour.items))
+            caption, depth = "MAIN MENU  >  SETTINGS", 1
+        else:
+            items = self.section_items(category)
+            caption, depth = f"MAIN MENU  >  SETTINGS  >  {category}", 2
+        if leave:
+            caption = caption.replace("MAIN MENU  >  ", "")
+        super().__init__(app, caption, items, depth, self.hint_line, leave)
+
+    def section_items(self, category):
+        app, o = self.app, self.app.options
 
         def flag(label, key, on="ON", off="OFF"):
             return Item(lambda: f"{label}:  {on if o[key] else off}",
@@ -668,42 +922,41 @@ class SettingsScreen(HomePage):
             return Item(lambda: f"{label}:  < {names[values.index(o[key])]} >",
                         adjust=lambda d: self.set(key, values[(values.index(o[key]) + d) % len(values)]))
 
-        def page(name):
-            return lambda: self.show(SettingsScreen(app, self.show, leave, name))
+        return {
+            "DISPLAY": lambda: [flag("Full screen", "fullscreen")],
+            "AUDIO": lambda: [
+                flag("Music", "music_on"),
+                Item(lambda: f"Mute:  {'YES' if app.audio.muted else 'NO'}",
+                     self.toggle_mute, adjust=lambda _: self.toggle_mute()),
+                level("Music volume", "music_volume"),
+                level("Gameplay volume", "sfx_volume"),
+                flag("Shuffle music", "shuffle"),
+                Item(self.opening_label, lambda: self.change_opening(1), adjust=self.change_opening),
+                Item("Add music files...", self.pick_files),
+            ],
+            "MATCH RULES": lambda: [
+                cycle("Rounds to win", "rounds_to_win", (1, 2, 3), ("1", "2", "3")),
+                cycle("Round time", "round_seconds", (0, 60, 99), ("NO LIMIT", "60s", "99s")),
+            ],
+        }[category]()
 
-        if category is None:
-            items = [Item(f"{name}  >", page(name)) for name in self.CATEGORIES]
-            items.append(Item("CONTROLS  >", lambda: self.show(ControlsScreen(app, self.show, leave))))
-            items.append(Item("FIGHTER COLOUR  >",
-                              lambda: self.show(ColorScreen(app, self.show, leave))))
-            caption, hint, depth = "MAIN MENU  >  SETTINGS", "Pick a category.", 1
-        else:
-            items = {
-                "DISPLAY": [flag("Full screen", "fullscreen")],
-                "AUDIO": [
-                    flag("Music", "music_on"),
-                    Item(lambda: f"Mute:  {'YES' if app.audio.muted else 'NO'}",
-                         self.toggle_mute, adjust=lambda _: self.toggle_mute()),
-                    level("Music volume", "music_volume"),
-                    level("Gameplay volume", "sfx_volume"),
-                    flag("Shuffle music", "shuffle"),
-                    Item(self.opening_label, lambda: self.change_opening(1),
-                         adjust=self.change_opening),
-                    Item("Add music files...", self.pick_files),
-                ],
-                "MATCH RULES": [
-                    cycle("Rounds to win", "rounds_to_win", (1, 2, 3), ("1", "2", "3")),
-                    cycle("Round time", "round_seconds", (0, 60, 99), ("NO LIMIT", "60s", "99s")),
-                ],
-            }[category]
-            caption = f"MAIN MENU  >  SETTINGS  >  {category}"
-            hint = {"DISPLAY": "F11 also switches full screen.",
-                    "AUDIO": "The music buttons and their keys are at the top left.",
-                    "MATCH RULES": "Changes apply from the next match."}[category]
-            depth = 2
-        if leave:
-            caption = caption.replace("MAIN MENU  >  ", "")
-        super().__init__(app, caption, items, depth, hint, leave)
+    def section(self):
+        """Which part is showing: a category name, or None for the list."""
+        if self.category:
+            return self.category
+        return self.open_name if self.open is not None else None
+
+    def hint_line(self):
+        if self.picker.busy:
+            return "Choose your music in the file window..."
+        part = self.section()
+        if part == "CONTROLS":
+            return self.controls.hint()
+        if part == "FIGHTER COLOUR":
+            return self.colour.hint()
+        if part is None:
+            return "Pick a category. Esc goes back."
+        return self.HINTS[part]
 
     def set(self, key, value):
         self.app.options[key] = value
@@ -750,9 +1003,16 @@ class SettingsScreen(HomePage):
         self.picker.update()
 
     def capture(self, event):
-        return self.picker.busy  # wait for the file window
+        if self.picker.busy:
+            return True  # wait for the file window
+        part = self.section()
+        if part == "CONTROLS":
+            return self.controls.capture(event)
+        if part == "FIGHTER COLOUR":
+            return self.colour.capture(event)
+        return False
 
-    def back(self):
+    def exit(self):
         if self.category:
             self.show(SettingsScreen(self.app, self.show, self.leave))
         elif self.leave:
@@ -760,190 +1020,70 @@ class SettingsScreen(HomePage):
         else:
             self.app.go(MainMenu(self.app))
 
-    def hint_text(self):
-        if self.picker.busy:
-            return "Choose your music in the file window..."
-        return super().hint_text()
+    def draw_extra(self, surface):
+        if self.leave and self.section() == "FIGHTER COLOUR":  # no menu fighter over a fight
+            pygame.draw.rect(surface, (30, 16, 32), (C.WIDTH // 2 - 40, 300, 80, 26), border_radius=4)
+            pygame.draw.rect(surface, self.colour.rgb, (C.WIDTH // 2 - 37, 303, 74, 20),
+                             border_radius=3)
 
     def close(self):
         self.picker.close()
 
 
 class ControlsScreen(HomePage):
-    """Every action and its key, on the slot wheel. Enter (or click) a line,
-    then press the new key."""
-
-    TITLES = {"left": "Move left", "right": "Move right", "jump": "Jump",
-              "up": "Up / high guard", "down": "Duck", "sprint": "Sprint",
-              "punch": "Punch", "kick": "Kick", "block": "Block",
-              "push": "Push", "grab": "Grab (hold)"}
+    """The controls on a page of their own (the settings show them as a drop-down)."""
 
     def __init__(self, app, show=None, leave=None):
         self.show = show or app.go
-        self.waiting = None  # (player, action) waiting for a new key
-        items = []
-        for player in range(C.LOCAL_PLAYERS):
-            prefix = f"P{player + 1} " if C.LOCAL_PLAYERS > 1 else ""
-            for action in settings.ACTIONS:
-                items.append(Item(self.label_for(player, action, prefix),
-                                  lambda p=player, a=action: self.wait_for(p, a)))
-        items.append(Item("Restore default keys", self.restore))
+        self.section = ControlsSection(app)
         caption = "SETTINGS  >  CONTROLS" if leave else "MAIN MENU  >  SETTINGS  >  CONTROLS"
-        super().__init__(app, caption, items, depth=2, hint=self.hint_line, leave=leave)
+        super().__init__(app, caption, self.section.items(), depth=2, hint=self.section.hint,
+                         leave=leave)
 
-    def label_for(self, player, action, prefix):
-        def label():
-            if self.waiting == (player, action):
-                return f"{prefix}{self.TITLES[action]}:  press a key"
-            key = self.app.options["keys"][player][action].upper()
-            return f"{prefix}{self.TITLES[action]}:  {key}"
-        return label
+    @property
+    def waiting(self):
+        return self.section.waiting
 
-    def hint_line(self):
-        if self.waiting:
-            return "Press the new key, or Esc to cancel."
-        return "Up+Punch uppercut. In the air Duck+Punch/Kick dive bombs. Hold Grab, mash Push."
-
-    def wait_for(self, player, action):
-        self.waiting = (player, action)
-
-    def capture(self, event):
-        if not self.waiting:
-            return False
-        if event.type == pygame.KEYDOWN:
-            if event.key != pygame.K_ESCAPE:
-                self.bind(event.key)
-            self.waiting = None
-        return True
+    @waiting.setter
+    def waiting(self, value):
+        self.section.waiting = value
 
     def bind(self, key):
-        """Give the waiting action this key. Whoever had it gets the old one."""
-        name = pygame.key.name(key)
-        if not name or key in RESERVED_KEYS:
-            self.app.toast("That key cannot be used")
-            return
-        player, action = self.waiting
-        keys = self.app.options["keys"]
-        old = keys[player][action]
-        for bindings in keys[:C.LOCAL_PLAYERS]:
-            for other, current in bindings.items():
-                if current == name:
-                    bindings[other] = old
-        keys[player][action] = name
-        settings.save(self.app.options)
+        self.section.bind(key)
 
     def restore(self):
-        self.app.options["keys"] = settings.defaults()["keys"]
-        settings.save(self.app.options)
-        self.app.toast("Default keys restored")
+        self.section.restore()
 
-    def back(self):
+    def capture(self, event):
+        return self.section.capture(event)
+
+    def exit(self):
         self.show(SettingsScreen(self.app, self.show, self.leave))
 
 
 class ColorScreen(HomePage):
-    """Your fighter's colour: run through the ready-made colours, set red,
-    green and blue, or type a hex code. The fighter on the left of the main
-    menu shows it straight away."""
+    """The fighter colour on a page of its own (the settings show it as a drop-down)."""
 
     def __init__(self, app, show=None, leave=None):
         self.show = show or app.go
-        self.typing = None  # (what, text) while typing a number or hex code
-        app.options.setdefault("fighter_color", "")
-
-        def channel(name, index):
-            return Item(lambda: f"{name}:  < {self.rgb[index]} >", lambda: self.start_typing(index),
-                        adjust=lambda step: self.nudge(index, step * 5))
-        items = [
-            Item(lambda: f"Colour:  < {self.preset_name()} >", lambda: self.next_preset(1),
-                 adjust=self.next_preset),
-            channel("Red", 0), channel("Green", 1), channel("Blue", 2),
-            Item(lambda: f"Hex:  {colors.to_hex(self.rgb)}", lambda: self.start_typing("hex")),
-            Item("Use the usual colour", self.reset),
-        ]
+        self.section = ColorSection(app)
         caption = "SETTINGS  >  FIGHTER COLOUR" if leave else \
             "MAIN MENU  >  SETTINGS  >  FIGHTER COLOUR"
-        super().__init__(app, caption, items, depth=2, hint=self.hint_line, leave=leave)
+        super().__init__(app, caption, self.section.items(), depth=2, hint=self.section.hint,
+                         leave=leave)
+
+    @property
+    def typing(self):
+        return self.section.typing
 
     @property
     def rgb(self):
-        return colors.parse(self.app.options["fighter_color"]) or sprites.COLORS[0]
-
-    def preset_name(self):
-        for name, rgb in colors.PRESETS:
-            if rgb == tuple(self.rgb):
-                return name
-        return "CUSTOM"
-
-    def next_preset(self, step):
-        names = [rgb for _, rgb in colors.PRESETS]
-        current = tuple(self.rgb)
-        index = names.index(current) if current in names else -1 if step > 0 else 0
-        self.set(names[(index + step) % len(names)])
-
-    def set(self, rgb):
-        self.app.options["fighter_color"] = colors.to_hex(tuple(max(0, min(255, int(v))) for v in rgb))
-        settings.save(self.app.options)
-
-    def nudge(self, index, step):
-        rgb = list(self.rgb)
-        rgb[index] = max(0, min(255, rgb[index] + step))
-        self.set(rgb)
-
-    def reset(self):
-        self.app.options["fighter_color"] = ""
-        settings.save(self.app.options)
-
-    def start_typing(self, what):
-        self.typing = (what, "")
-
-    def finish_typing(self):
-        what, typed = self.typing
-        self.typing = None
-        if what == "hex":
-            rgb = colors.parse(typed)
-            if rgb:
-                self.set(rgb)
-            else:
-                self.app.toast("Type six hex digits, like FF8800")
-        elif typed:
-            rgb = list(self.rgb)
-            rgb[what] = min(255, int(typed))
-            self.set(rgb)
-
-    def hint_line(self):
-        if self.typing:
-            what, typed = self.typing
-            label = "Hex code" if what == "hex" else ("Red", "Green", "Blue")[what]
-            return f"{label}: {typed}_    (Enter to set, Esc to cancel)"
-        return "Left/Right to change, Enter on a line to type. Everyone sees it in LAN games."
+        return self.section.rgb
 
     def capture(self, event):
-        if not self.typing:
-            return False
-        if event.type != pygame.KEYDOWN:
-            return True
-        what, typed = self.typing
-        if event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
-            self.finish_typing()
-        elif event.key == pygame.K_ESCAPE:
-            self.typing = None
-        elif event.key == pygame.K_BACKSPACE:
-            self.typing = (what, typed[:-1])
-        else:
-            char = event.unicode or ""
-            allowed = "0123456789abcdefABCDEF#" if what == "hex" else "0123456789"
-            limit = 7 if what == "hex" else 3
-            if char and char in allowed and len(typed) < limit:
-                self.typing = (what, typed + char)
-        return True
+        return self.section.capture(event)
 
-    def draw_extra(self, surface):
-        if self.leave:  # over a fight there is no menu fighter, so show a swatch
-            pygame.draw.rect(surface, (30, 16, 32), (C.WIDTH // 2 - 40, 300, 80, 26), border_radius=4)
-            pygame.draw.rect(surface, self.rgb, (C.WIDTH // 2 - 37, 303, 74, 20), border_radius=3)
-
-    def back(self):
+    def exit(self):
         self.show(SettingsScreen(self.app, self.show, self.leave))
 
 

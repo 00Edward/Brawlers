@@ -529,11 +529,19 @@ class MenuTests(Base):
         menu.items.items[1].action()
         lan = self.app.scene
         self.assertEqual([i.text() for i in lan.items.items], ["JOIN", "HOST  >", "BACK"])
+        lan.items.items[1].action()  # HOST drops down its bubbles; the rest step aside
+        self.assertIs(self.app.scene, lan)
+        self.assertEqual([i.text() for i in lan.items.items], ["HOST  >", "SPAR", "MATCH", "BACK"])
+        self.assertTrue(lan.items.items[1].child)
+        self.assertEqual(lan.caption_text(), "MAIN MENU  >  LAN  >  HOST")
+        lan.items.index = 3
+        self.key(pygame.K_RETURN)  # the BACK on screen closes the drop-down first...
+        self.assertEqual([i.text() for i in lan.items.items], ["JOIN", "HOST  >", "BACK"])
         lan.items.items[1].action()
-        host = self.app.scene
-        self.assertEqual([i.text() for i in host.items.items], ["SPAR", "MATCH", "BACK"])
-        self.key(pygame.K_ESCAPE)
-        self.assertIsInstance(self.app.scene, lobby.LanMenu)
+        self.key(pygame.K_ESCAPE)  # ...and so does Esc
+        self.assertIs(self.app.scene, lan)
+        self.key(pygame.K_ESCAPE)  # then it leaves the page
+        self.assertIsInstance(self.app.scene, menus.MainMenu)
         self.app.go(studio.StudioMenu(self.app))
         self.app.frame()
         self.assertEqual([i.text() for i in self.app.scene.page.items.items],
@@ -544,10 +552,13 @@ class MenuTests(Base):
                          ["DISPLAY  >", "AUDIO  >", "MATCH RULES  >", "CONTROLS  >",
                           "FIGHTER COLOUR  >", "BACK"])
         settings_page.items.items[1].action()
-        self.assertEqual(self.app.scene.category, "AUDIO")
+        self.assertEqual(settings_page.section(), "AUDIO")
+        labels = [i.text() for i in settings_page.items.items]
+        self.assertEqual((labels[0], labels[1], labels[-1]), ("AUDIO  >", "Music:  ON", "BACK"))
+        self.assertNotIn("DISPLAY  >", labels)
         self.app.frame()
         self.key(pygame.K_ESCAPE)
-        self.assertIsNone(self.app.scene.category)
+        self.assertIsNone(settings_page.section())
         self.key(pygame.K_ESCAPE)
         self.assertIsInstance(self.app.scene, menus.MainMenu)
 
