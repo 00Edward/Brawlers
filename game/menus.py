@@ -133,6 +133,7 @@ class Item:
         self.children = children  # a function giving the choices it drops down
         self.child = False      # shown as a bubble under the choice it came from
         self.disabled = False   # shown darkened, and cannot be chosen
+        self.columns = None     # (left text, right text) functions: drawn as two columns
 
     def text(self):
         return self.label() if callable(self.label) else self.label
@@ -187,7 +188,7 @@ class ItemList:
         offset = i - self.scroll
         if offset < 0:  # above the chosen line: slides up and out of sight
             return self.top + offset * self.spacing, 1.0, 255
-        scale = max(0.5, 1 - 0.1 * offset)
+        scale = max(0.66, 1 - 0.07 * offset)  # smaller further down, still readable
         # Each line is a little shorter than the one above, down to half height.
         if offset <= 5:
             drop = offset - 0.05 * offset * offset
@@ -221,6 +222,21 @@ class ItemList:
                 self.drop = None
         return pygame.Rect(self.center - self.width // 2, round(y - step / 2),
                            self.width, max(8, round(step)))
+
+    def draw_columns(self, surface, item, y, size, selected, left=None, right=None):
+        """An action on the left and its key on the right, in a key cap, so the
+        lines line up in two columns."""
+        left = self.center - self.width // 2 + 14 if left is None else left
+        right = self.center + self.width // 2 - 14 if right is None else right
+        size = max(10, round(size * 0.78))
+        name, key = item.columns[0](), item.columns[1]()
+        text.draw(surface, name, (left, y), size, GOLD if selected else CREAM, anchor="midleft")
+        cap = text.render(key, size, CREAM).get_rect()
+        cap.inflate_ip(12, 2)
+        cap.midright = (right, y)
+        pygame.draw.rect(surface, (30, 16, 32), cap, border_radius=4)
+        pygame.draw.rect(surface, GOLD if selected else (110, 92, 120), cap, 1, border_radius=4)
+        text.draw(surface, key, cap.center, size, GOLD if selected else CREAM)
 
     def positions(self):
         """Where each line's centre is now."""
@@ -313,6 +329,9 @@ class ItemList:
                     surface.blit(shade, shade.get_rect(center=rect.center))
                     text.draw(surface, item.text(), rect.center, size, (110, 92, 120))
                     continue
+                if item.columns:
+                    self.draw_columns(surface, item, rect.centery, size, selected)
+                    continue
                 text.draw(surface, item.text(), rect.center,
                           size - 3 if item.child else size, GOLD if selected else CREAM)
             return
@@ -336,10 +355,13 @@ class ItemList:
                                  border_radius=pill.get_height() // 2)
                 surface.blit(pill, pill.get_rect(center=(self.center, round(y))))
             size = max(10, round((self.size - (3 if item.child else 0)) * scale))
-            label = item.text()
             line = pygame.Surface((self.width + 40, size + 8), pygame.SRCALPHA)
-            text.draw(line, label, (line.get_width() // 2, line.get_height() // 2), size,
-                      GOLD if i == self.index else CREAM)
+            if item.columns:
+                self.draw_columns(line, item, line.get_height() // 2, size, i == self.index,
+                                  left=20, right=line.get_width() - 20)
+            else:
+                text.draw(line, item.text(), (line.get_width() // 2, line.get_height() // 2), size,
+                          GOLD if i == self.index else CREAM)
             line.set_alpha(alpha)
             surface.blit(line, line.get_rect(center=(self.center, round(y))))
 
@@ -683,8 +705,10 @@ class HomePage(Scene):
             bubbles = header.children()
             for bubble in bubbles:
                 bubble.child = True
-            self.items.items = (self.base[:self.open + 1] + bubbles + self.base[self.open + 1:]
-                                + [self.back_item])
+            # BACK floats up to sit right under the bubbles, the only choices left;
+            # closing throws it back down to the bottom.
+            self.items.items = (self.base[:self.open + 1] + bubbles + [self.back_item]
+                                + self.base[self.open + 1:])
         for item in self.base:  # only the bubbles (and BACK) can be chosen while open
             item.disabled = self.open is not None
         self.items.index = min(self.items.index, len(self.items.items) - 1)
@@ -841,10 +865,19 @@ class ControlsSection:
         for player in range(C.LOCAL_PLAYERS):
             prefix = f"P{player + 1} " if C.LOCAL_PLAYERS > 1 else ""
             for action in settings.ACTIONS:
-                items.append(Item(self.label_for(player, action, prefix),
-                                  lambda p=player, a=action: self.wait_for(p, a)))
+                item = Item(self.label_for(player, action, prefix),
+                            lambda p=player, a=action: self.wait_for(p, a))
+                # Two columns: what it does on the left, its key on the right.
+                item.columns = (lambda p=prefix, a=action: p + self.TITLES[a],
+                                lambda p=player, a=action: self.key_for(p, a))
+                items.append(item)
         items.append(Item("Restore default keys", self.restore))
         return items
+
+    def key_for(self, player, action):
+        if self.waiting == (player, action):
+            return "PRESS A KEY"
+        return self.app.options["keys"][player][action].upper()
 
     def label_for(self, player, action, prefix):
         def label():

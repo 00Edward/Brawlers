@@ -456,6 +456,21 @@ class AudioSettingsTests(Base):
         self.app.frame()
         self.assertTrue(0 < back.progress < 1)
 
+    def test_controls_line_up_in_two_columns(self):
+        screen = menus.ControlsScreen(self.app)
+        self.app.go(screen)
+        punch = next(i for i in screen.items.items if i.columns and i.columns[0]() == "Punch")
+        self.assertEqual(punch.columns[1](), "P")
+        screen.section.waiting = (0, "punch")
+        self.assertEqual(punch.columns[1](), "PRESS A KEY")
+        screen.section.waiting = None
+        for _ in range(5):
+            self.app.frame()
+        # Static list too (over a fight, few lines): both columns are drawn.
+        canvas = pygame.Surface((C.WIDTH, C.HEIGHT))
+        plain = menus.ItemList(self.app, [punch], top=100)
+        plain.draw(canvas)
+
     def test_long_pages_are_a_slot_wheel(self):
         screen = menus.ControlsScreen(self.app)
         self.app.go(screen)
@@ -565,13 +580,23 @@ class MenuTests(Base):
         labels = [i.text() for i in settings_page.items.items]
         # Its settings appear under it and push CONTROLS and the rest down.
         self.assertEqual(labels, ["DISPLAY  >", "AUDIO  >", "MATCH RULES  >",
-                                  "Rounds to win:  < 2 >", "Round time:  < 99s >",
-                                  "CONTROLS  >", "FIGHTERS  >", "BACK"])
+                                  "Rounds to win:  < 2 >", "Round time:  < 99s >", "BACK",
+                                  "CONTROLS  >", "FIGHTERS  >"])  # BACK floats up under them
         chooseable = [i.text() for i in settings_page.items.items if not i.disabled]
         self.assertEqual(chooseable, ["Rounds to win:  < 2 >", "Round time:  < 99s >", "BACK"])
         self.assertFalse(settings_page.items.spinning)  # all in view, squeezed
         bottom = settings_page.items.rect(len(labels) - 1).bottom
         self.assertLessEqual(bottom, 340)
+        for _ in range(40):
+            self.app.frame()  # let BACK float up
+        back_at = settings_page.items.rect(5).centery
+        self.assertEqual(back_at, settings_page.items.rect(4).centery + round(settings_page.items.step))
+        self.key(pygame.K_ESCAPE)  # closing throws BACK back down to the bottom
+        for _ in range(40):
+            self.app.frame()
+        self.assertEqual(settings_page.items.items[-1].text(), "BACK")
+        self.assertGreater(settings_page.items.rect(len(settings_page.items.items) - 1).centery, back_at)
+        settings_page.items.items[2].action()
         settings_page.draw(self.app.canvas)
         self.app.frame()
         self.key(pygame.K_ESCAPE)
