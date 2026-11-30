@@ -239,22 +239,53 @@ def frame_index(state, timer, attack=None):
     return 0
 
 
-class SpriteSet:
-    def __init__(self):
-        self.frames = []  # the four fighters, then the red and violet flashes
-        for color in (*COLORS, FLASH_COLOR, GRAVITY_COLOR):
-            right = {name: [draw_pose(j, color) for j in poses]
-                     for name, poses in POSES.items()}
-            left = {name: [pygame.transform.flip(s, True, False) for s in frames]
-                    for name, frames in right.items()}
-            self.frames.append({1: right, -1: left})
+_BASE = None  # every pose in white, drawn once; colours are tinted from it
 
-    def draw(self, target, player, state, facing, index, x, y, flash=None):
-        """flash: None, "heavy" or "gravity" to draw in a flash colour."""
+
+def _base_frames():
+    global _BASE
+    if _BASE is None:
+        right = {name: [draw_pose(j, (255, 255, 255)) for j in poses]
+                 for name, poses in POSES.items()}
+        left = {name: [pygame.transform.flip(s, True, False) for s in frames]
+                for name, frames in right.items()}
+        _BASE = {1: right, -1: left}
+    return _BASE
+
+
+class SpriteSet:
+    """The fighters' frames in any colour, made when first needed."""
+
+    def __init__(self):
+        self.base = _base_frames()
+        self.tinted = {}
+
+    def frames_for(self, color):
+        color = tuple(color)
+        if color not in self.tinted:
+            tinted = {}
+            for facing, states in self.base.items():
+                tinted[facing] = {}
+                for name, frames in states.items():
+                    copies = []
+                    for frame in frames:
+                        copy = frame.copy()
+                        copy.fill((*color, 255), special_flags=pygame.BLEND_RGBA_MULT)
+                        copies.append(copy)
+                    tinted[facing][name] = copies
+            self.tinted[color] = tinted
+        return self.tinted[color]
+
+    def draw(self, target, player, state, facing, index, x, y, flash=None, color=None):
+        """flash: None, "heavy" or "gravity" to draw in a flash colour.
+        color: the fighter's own colour; by default the one for their place."""
         if state == "blockstun":
             state = "block"
-        color = {"heavy": len(COLORS), "gravity": len(COLORS) + 1}.get(flash, player)
-        frames = self.frames[color][facing][state]
+        if flash:
+            color = FLASH_COLOR if flash == "heavy" else GRAVITY_COLOR
+        elif color is None:
+            color = COLORS[player % len(COLORS)]
+        frames = self.frames_for(color)[facing][state]
         image = frames[index % len(frames)]
         left = ORIGIN[0] if facing == 1 else CANVAS[0] - ORIGIN[0]
         target.blit(image, (round(x) - left, round(y) - ORIGIN[1] + 1))

@@ -34,6 +34,8 @@ class App:
         self.sprites = sprites.SpriteSet()
         self.scenes = scenes.Library()
         self.clock = pygame.time.Clock()
+        self.frame_count = 0      # frames drawn so far (menu animations use it)
+        self.menu_snapshot = None  # the last menu page's choices, for the reel
         self.tapped = set()  # keys that went down this frame
         self.message = ("", 0)
         self.running = True
@@ -141,6 +143,7 @@ class App:
         return True
 
     def frame(self):
+        self.frame_count += 1
         self.tapped.clear()
         for event in pygame.event.get():
             self.handle(event)

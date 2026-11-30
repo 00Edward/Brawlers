@@ -504,7 +504,8 @@ class MenuTests(Base):
         settings_page = menus.SettingsScreen(self.app)
         self.app.go(settings_page)
         self.assertEqual([i.text() for i in settings_page.items.items],
-                         ["DISPLAY  >", "AUDIO  >", "MATCH RULES  >", "CONTROLS  >", "BACK"])
+                         ["DISPLAY  >", "AUDIO  >", "MATCH RULES  >", "CONTROLS  >",
+                          "FIGHTER COLOUR  >", "BACK"])
         settings_page.items.items[1].action()
         self.assertEqual(self.app.scene.category, "AUDIO")
         self.app.frame()
@@ -512,6 +513,38 @@ class MenuTests(Base):
         self.assertIsNone(self.app.scene.category)
         self.key(pygame.K_ESCAPE)
         self.assertIsInstance(self.app.scene, menus.MainMenu)
+
+    def test_menus_spin_like_a_slot_machine_with_a_sound(self):
+        from game import lobby
+        played = []
+        self.app.audio.sfx = played.append
+        menu = menus.MainMenu(self.app)
+        self.app.go(menu)
+        self.app.frame()                     # on screen now
+        menu.items.items[1].action()         # LAN >
+        lan = self.app.scene
+        self.assertIsInstance(lan, lobby.LanMenu)
+        self.assertIsNotNone(lan.reel.previous)
+        self.assertEqual(lan.reel.direction, 1)
+        self.assertIn("reel", played)
+        halfway = [self.app.frame() for _ in range(menus.Reel.FRAMES // 2)]
+        self.assertTrue(0 < lan.reel.progress < 1)
+        for _ in range(menus.Reel.FRAMES):
+            self.app.frame()
+        self.assertEqual(lan.reel.progress, 1)
+        played.clear()
+        self.key(pygame.K_ESCAPE)            # back to the main menu: spins the other way
+        self.assertEqual(self.app.scene.reel.direction, -1)
+        self.assertEqual(played, ["reel_back"])
+
+    def test_a_menu_reached_from_elsewhere_just_spins_in(self):
+        self.app.menu_snapshot = (pygame.Surface((10, 10)), self.app.frame_count - 50, 0)
+        played = []
+        self.app.audio.sfx = played.append
+        menu = menus.MainMenu(self.app)
+        self.assertIsNone(menu.reel.previous)
+        self.assertEqual(played, [])
+        self.assertIn("reel", self.app.audio.sounds)
 
     def test_mute_survives_a_dialogue_scene(self):
         self.app.audio.muted = True
@@ -590,6 +623,119 @@ class UpdateTests(Base):
             builds.append(version.build_id(base))
         self.assertEqual(builds[0], builds[1])
         self.assertNotEqual(builds[1], builds[2])
+
+
+class ColorTests(Base):
+    def screen(self):
+        screen = menus.ColorScreen(self.app)
+        self.app.go(screen)
+        return screen
+
+    def test_hex_parsing(self):
+        from game import colors
+        self.assertEqual(colors.parse("#ff8800"), (255, 136, 0))
+        self.assertEqual(colors.parse("FF8800"), (255, 136, 0))
+        for bad in ("#ff88", "orange", "#GG0000", None, 12):
+            self.assertIsNone(colors.parse(bad))
+        self.assertEqual(colors.clean("ff8800"), "#FF8800")
+        self.assertEqual(colors.clean("nope"), "")
+
+    def test_click_a_swatch(self):
+        screen = self.screen()
+        name, rgb, rect = screen.swatches[4]
+        view = self.app.viewport()
+        at = (view.x + rect.centerx * view.w / C.WIDTH, view.y + rect.centery * view.h / C.HEIGHT)
+        self.app.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=at, button=1))
+        self.assertEqual(self.app.options["fighter_color"], "#{:02X}{:02X}{:02X}".format(*rgb))
+        self.app.frame()
+
+    def test_type_a_hex_code_and_a_number(self):
+        screen = self.screen()
+        screen.items.index = 3  # Hex
+        self.key(pygame.K_RETURN)
+        for char in "#00ff7f":
+            self.key(pygame.key.key_code(char) if char != "#" else pygame.K_3, char)
+        self.key(pygame.K_RETURN)
+        self.assertEqual(self.app.options["fighter_color"], "#00FF7F")
+        screen.items.index = 0  # Red: type 200
+        self.key(pygame.K_RETURN)
+        for char in "200":
+            self.key(pygame.key.key_code(char), char)
+        self.key(pygame.K_RETURN)
+        self.assertEqual(self.app.options["fighter_color"], "#C8FF7F")
+        self.key(pygame.K_LEFT)  # 5 less red
+        self.assertEqual(self.app.options["fighter_color"], "#C3FF7F")
+        screen.draw(self.app.canvas)
+        screen.items.index = 4  # back to the usual colour
+        self.key(pygame.K_RETURN)
+        self.assertEqual(self.app.options["fighter_color"], "")
+
+    def test_bad_hex_is_refused(self):
+        screen = self.screen()
+        self.app.options["fighter_color"] = "#112233"
+        screen.items.index = 3
+        self.key(pygame.K_RETURN)
+        for char in "12":
+            self.key(pygame.key.key_code(char), char)
+        self.key(pygame.K_RETURN)
+        self.assertEqual(self.app.options["fighter_color"], "#112233")
+
+    def test_fighters_are_drawn_in_their_colour(self):
+        from game import sprites
+        layer = pygame.Surface((180, 140), pygame.SRCALPHA)
+        self.app.sprites.draw(layer, 0, "idle", 1, 0, 90, 127, color=(255, 136, 0))
+        found = {tuple(layer.get_at((x, y)))[:3] for x in range(0, 180, 3)
+                 for y in range(0, 140, 3) if layer.get_at((x, y))[3] == 255}
+        self.assertEqual(found, {(255, 136, 0)})
+
+    def test_dojo_uses_your_colour_and_lan_passes_it_on(self):
+        from game import fight, room as rooms
+        self.app.options["fighter_color"] = "#FF8800"
+        dojo = fight.PracticeFight(self.app, 0)
+        self.assertEqual(dojo.match.color(0), (255, 136, 0))
+        self.assertEqual(dojo.match.color(1), (255, 255, 255))
+        room = rooms.Room(None, "match", size=4)
+        guest = rooms.Member(1, "PLAYER 2")
+        guest.color = "#00AA00"
+        room.members.append(guest)
+        room.queue.append(1)
+        room.member(rooms.HOST).color = "#FF8800"
+        match = room.new_match()
+        copy = __import__("game.sim", fromlist=["Match"]).Match()
+        import json
+        copy.apply_snapshot(json.loads(json.dumps(match.snapshot())))
+        self.assertEqual((copy.color(0), copy.color(1)), ((255, 136, 0), (0, 170, 0)))
+        bad = match.snapshot()
+        bad["colors"] = ["javascript:", 7]
+        copy.apply_snapshot(bad)
+        self.assertEqual(copy.colors, ["", ""])
+
+    def test_menu_fighters_spar_inside_their_boxes(self):
+        menu = menus.MainMenu(self.app)
+        self.app.go(menu)
+        self.app.frame()
+        boxers = self.app.menu_fighters
+        seen = set()
+        for _ in range(3000):
+            self.app.frame_count += 1
+            for boxer in boxers:
+                boxer.update()
+                seen.add(boxer.state)
+                self.assertTrue(0 <= boxer.lift <= 60)
+                self.assertTrue(-10 <= boxer.drift <= 10)
+        for move in ("punch", "roundhouse", "kick", "uppercut", "sweep", "jump_punch",
+                     "flying_kick", "dive_bomb"):
+            self.assertIn(move, seen)
+        # Nothing is ever drawn outside the boxes.
+        canvas = pygame.Surface((C.WIDTH, C.HEIGHT))
+        for _ in range(200):
+            canvas.fill((1, 2, 3))
+            for boxer in boxers:
+                boxer.update()
+                boxer.draw(canvas, self.app.sprites, (255, 0, 0))
+            for x in range(0, C.WIDTH, 2):
+                for y in (100, 135, 315, 330):
+                    self.assertEqual(tuple(canvas.get_at((x, y)))[:3], (1, 2, 3))
 
 
 class CalloutTests(Base):

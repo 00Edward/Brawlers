@@ -23,8 +23,22 @@ and **CONTROLS**; Esc goes back up a level. Changes are saved straight away to
 | **Match Rules:** Rounds to win | 1, 2 or 3 |
 | Round time | 60, 99 or no limit |
 | **Controls** | See [Key bindings](#key-bindings) |
+| **Fighter colour** | See [Fighter colour](#fighter-colour) |
 
 Round settings changed mid-fight apply from the next match.
+
+## Fighter colour
+
+**Settings > Fighter colour** sets the colour of your fighter:
+
+- click one of the 16 ready-made colours,
+- or change **Red**, **Green** and **Blue** with Left/Right (5 at a time), or
+  press Enter on one of them and type a number from 0 to 255,
+- or press Enter on **Hex** and type a code such as `FF8800`.
+
+**Use the usual colour** goes back to the default (black). Your colour shows in
+the Dojo, on the main menu, and to everyone in LAN games; fighters who have not
+chosen one keep the usual black, white, gold or blue for their place.
 
 ## Your music
 

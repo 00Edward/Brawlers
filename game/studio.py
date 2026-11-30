@@ -114,6 +114,9 @@ class StudioMenu(Scene):
     def handle(self, event):
         self.page.handle(event)
 
+    def update(self):
+        self.page.update()
+
     def draw(self, surface):
         self.page.draw(surface)
 

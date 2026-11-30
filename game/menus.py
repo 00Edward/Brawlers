@@ -4,7 +4,7 @@ import os
 
 import pygame
 
-from . import backdrops, config as C, render, settings, text, version
+from . import backdrops, colors, config as C, render, settings, sim, sprites, text, version
 from .filepicker import FilePicker
 from .levels import LEVELS
 
@@ -198,18 +198,289 @@ def home_items(app, items):
     return ItemList(app, items, top=HOME_TOP, spacing=HOME_SPACING, width=HOME_WIDTH)
 
 
-def draw_home(surface, app, frame, items, caption, hint=None):
+class ShadowBoxer:
+    """A fighter practising in a menu box: punches, kicks, combos, sweeps,
+    uppercuts and air attacks, hopping about a little but never leaving the box."""
+
+    ROUTINES = (
+        ("punch",), ("punch", "punch"), ("punch", "punch", "roundhouse"), ("kick",),
+        ("uppercut",), ("sweep",), ("push",), ("block",), ("guard_up",),
+        ("air", "jump_punch"), ("air", "flying_kick"), ("air", "dive_bomb"), ("air",),
+    )
+
+    def __init__(self, box, facing, seed=0):
+        import random
+        self.box, self.facing = box, facing
+        self.rng = random.Random(seed)
+        self.queue = []
+        self.state, self.timer, self.length = "idle", 0, 30
+        self.drift, self.target = 0.0, 0.0
+        self.lift = 0.0  # height off the floor
+        self.air = None  # (height, frames) of the current hop
+        self.air_time = 0
+        self.drawn = -1
+
+    def next_move(self):
+        if not self.queue:
+            self.queue = list(self.rng.choice(self.ROUTINES)) + ["idle"]
+            self.target = self.rng.uniform(-8, 8)
+        move = self.queue.pop(0)
+        if move == "idle":
+            self.state, self.length = "idle", self.rng.randrange(14, 40)
+        elif move == "air":
+            self.state, self.length = "jump", 22
+            self.air = (self.rng.uniform(34, 52), 22 + 26)
+        elif move in ("block", "guard_up"):
+            self.state, self.length = move, 32
+        else:
+            attack = C.ATTACKS[move]
+            self.state = move
+            self.length = attack["startup"] + attack.get("active", 10) + attack.get("recovery", 12)
+            if move in sim.LEAPS or move == "dive_bomb":
+                self.length = 26
+        self.timer = 0
+
+    def update(self):
+        self.timer += 1
+        if self.timer >= self.length:
+            self.next_move()  # an air attack follows straight on from the hop
+        self.drift += (self.target - self.drift) * 0.05
+        if self.air:  # a hop: up and back down within the box
+            height, frames = self.air
+            self.air_time += 1
+            elapsed = self.air_time
+            t = min(1.0, elapsed / frames)
+            if self.state == "dive_bomb" and self.timer > 4:
+                self.lift = max(0.0, self.lift - 7)  # the cannonball drops fast
+            else:
+                self.lift = 4 * height * t * (1 - t)
+            if t >= 1 or (self.state == "dive_bomb" and self.lift == 0 and self.timer > 4):
+                self.air, self.air_time, self.lift = None, 0, 0.0
+        elif self.state == "jump":
+            self.state = "idle"
+
+    def draw(self, surface, sprite_set, color):
+        state = self.state
+        if state == "jump" and self.air and self.lift < 20 and self.air_time > 20:
+            state = "fall"
+        attack = C.ATTACKS.get(state)
+        index = sprites.frame_index(state, self.timer, attack)
+        x = self.box.x + 46 + self.drift if self.facing == 1 else self.box.right - 46 + self.drift
+        y = self.box.bottom - 12 - self.lift
+        surface.set_clip(self.box.inflate(-4, -4))
+        sprite_set.draw(surface, 0, state, self.facing, index, x, y, color=color)
+        surface.set_clip(None)
+
+
+class ColorScreen(Scene):
+    """Pick your fighter's colour: click a swatch, adjust red/green/blue, or
+    type a hex code or a number. Saved straight away."""
+
+    SWATCH = 22
+
+    def __init__(self, app, show=None, leave=None):
+        super().__init__(app)
+        self.show = show or app.go
+        self.leave = leave
+        self.frame = 0
+        self.typing = None  # (what, text) while typing a number or hex code
+        o = app.options
+
+        def channel(name, index):
+            return Item(lambda: f"{name}:  < {self.rgb[index]} >", lambda: self.start_typing(index),
+                        adjust=lambda step: self.nudge(index, step * 5))
+        self.items = ItemList(app, [
+            channel("Red", 0), channel("Green", 1), channel("Blue", 2),
+            Item(lambda: f"Hex:  {colors.to_hex(self.rgb)}", lambda: self.start_typing("hex")),
+            Item("Use the usual colour", self.reset),
+            Item("Back", self.back),
+        ], top=168, spacing=26, size=22, width=300, center=440)
+        self.swatches = [(name, rgb, pygame.Rect(296 + (i % 8) * 37, 72 + (i // 8) * 32,
+                                                 self.SWATCH + 8, self.SWATCH))
+                         for i, (name, rgb) in enumerate(colors.PRESETS)]
+        o.setdefault("fighter_color", "")
+
+    @property
+    def rgb(self):
+        return colors.parse(self.app.options["fighter_color"]) or sprites.COLORS[0]
+
+    def set(self, rgb):
+        self.app.options["fighter_color"] = colors.to_hex(tuple(max(0, min(255, int(v))) for v in rgb))
+        settings.save(self.app.options)
+
+    def nudge(self, index, step):
+        rgb = list(self.rgb)
+        rgb[index] = max(0, min(255, rgb[index] + step))
+        self.set(rgb)
+
+    def reset(self):
+        self.app.options["fighter_color"] = ""
+        settings.save(self.app.options)
+
+    def start_typing(self, what):
+        self.typing = (what, "")
+
+    def finish_typing(self):
+        what, typed = self.typing
+        self.typing = None
+        if what == "hex":
+            rgb = colors.parse(typed)
+            if rgb:
+                self.set(rgb)
+            else:
+                self.app.toast("Type six hex digits, like FF8800")
+        elif typed:
+            rgb = list(self.rgb)
+            rgb[what] = min(255, int(typed))
+            self.set(rgb)
+
+    def back(self):
+        self.show(SettingsScreen(self.app, self.show, self.leave))
+
+    def update(self):
+        self.frame += 1
+
+    def handle(self, event):
+        if self.typing:
+            if event.type != pygame.KEYDOWN:
+                return
+            what, typed = self.typing
+            if event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                self.finish_typing()
+            elif event.key == pygame.K_ESCAPE:
+                self.typing = None
+            elif event.key == pygame.K_BACKSPACE:
+                self.typing = (what, typed[:-1])
+            else:
+                char = event.unicode or ""
+                allowed = "0123456789abcdefABCDEF#" if what == "hex" else "0123456789"
+                limit = 7 if what == "hex" else 3
+                if char and char in allowed and len(typed) < limit:
+                    self.typing = (what, typed + char)
+            return
+        if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+            self.back()
+            return
+        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            pos = self.app.to_canvas(event.pos)
+            for name, rgb, rect in self.swatches:
+                if rect.collidepoint(pos):
+                    self.set(rgb)
+                    self.app.audio.sfx("menu")
+                    return
+        self.items.handle(event)
+
+    def draw(self, surface):
+        backdrop(surface)
+        text.draw(surface, "SETTINGS  >  FIGHTER COLOUR", (C.WIDTH // 2, 30), 34, GOLD)
+        # Your fighter, large, on a mid-tone panel so any colour shows.
+        panel = pygame.Rect(36, 64, 220, 250)
+        pygame.draw.rect(surface, (168, 108, 120), panel, border_radius=10)
+        layer = pygame.Surface((180, 140), pygame.SRCALPHA)
+        self.app.sprites.draw(layer, 0, "idle", 1, self.frame // 12 % 4, 90, 127, color=self.rgb)
+        surface.blit(pygame.transform.scale(layer, (270, 210)), (panel.x - 25, panel.y + 30))
+        for name, rgb, rect in self.swatches:
+            pygame.draw.rect(surface, (30, 16, 32), rect.inflate(4, 4), border_radius=4)
+            pygame.draw.rect(surface, rgb, rect, border_radius=3)
+            if rgb == tuple(self.rgb):
+                pygame.draw.rect(surface, GOLD, rect.inflate(6, 6), 2, border_radius=5)
+        self.items.draw(surface)
+        if self.typing:
+            what, typed = self.typing
+            label = "Hex code" if what == "hex" else ("Red", "Green", "Blue")[what]
+            box = pygame.Rect(0, 0, 300, 44)
+            box.center = (440, 330)
+            pygame.draw.rect(surface, (30, 16, 32), box, border_radius=6)
+            text.draw(surface, f"{label}: {typed}_", box.center, 26, GOLD)
+            hint = "Type, then Enter. Esc cancels."
+        else:
+            hint = "Click a colour, use Left/Right, or Enter on a line to type a number."
+            text.draw(surface, "Shown to everyone in LAN games too.", (440, 330), 18, DIM)
+        text.draw(surface, hint, (C.WIDTH // 2, C.HEIGHT - 10), 18, DIM)
+
+
+class Reel:
+    """Menu pages change like a slot machine: the old choices spin out of the
+    window and the new ones spin in, bouncing to a stop. Going deeper spins one
+    way (with a ratchet-and-ding sound), going back spins the other."""
+
+    FRAMES = 18
+    WINDOW = pygame.Rect(176, 106, 288, 232)  # the caption and the list
+
+    def __init__(self, app, depth):
+        self.app, self.depth = app, depth
+        self.start = app.frame_count
+        self.previous, self.direction = None, 1
+        snapshot = getattr(app, "menu_snapshot", None)
+        # Only a page that was on screen a moment ago spins out.
+        if snapshot and app.frame_count - snapshot[1] <= 3:
+            image, _, old_depth = snapshot
+            self.previous = image
+            self.direction = -1 if depth < old_depth else 1
+            app.audio.sfx("reel_back" if depth < old_depth else "reel")
+
+    @property
+    def progress(self):
+        return max(0.0, min(1.0, (self.app.frame_count - self.start) / self.FRAMES))
+
+    @staticmethod
+    def settle(t):
+        """Ease out with a little bounce past the stop, like a reel landing."""
+        c = 1.9
+        return 1 + (c + 1) * (t - 1) ** 3 + c * (t - 1) ** 2
+
+    def draw(self, surface, layer):
+        window = self.WINDOW
+        image = layer.subsurface(window).copy()
+        self.app.menu_snapshot = (image, self.app.frame_count, self.depth)
+        t = self.progress
+        if t >= 1:
+            surface.blit(image, window)
+            return
+        travel = self.settle(t)
+        height = window.h * self.direction
+        new_y = window.y - height * (1 - travel)
+        old_y = window.y + height * travel
+        surface.set_clip(window)
+        if t < 0.6:  # motion blur while it spins fast
+            ghost = image.copy()
+            ghost.set_alpha(80)
+            surface.blit(ghost, (window.x, new_y - 18 * self.direction))
+        if self.previous is not None:
+            surface.blit(self.previous, (window.x, old_y))
+        surface.blit(image, (window.x, new_y))
+        # The reel's window: darker at the top and bottom edges.
+        for band in range(10):
+            shade = pygame.Surface((window.w, 3), pygame.SRCALPHA)
+            shade.fill((30, 16, 32, 150 - band * 15))
+            surface.blit(shade, (window.x, window.y + band * 3))
+            surface.blit(shade, (window.x, window.bottom - 3 - band * 3))
+        surface.set_clip(None)
+
+
+def draw_home(surface, app, frame, items, caption, hint=None, reel=None):
     """The main menu's screen: the title, both fighters, a caption saying where
-    in the menus you are, and the current list of choices."""
+    in the menus you are, and the current list of choices (spinning in on its
+    reel when the page has just opened)."""
     backdrop(surface)
-    pygame.draw.rect(surface, (168, 108, 120), (40, 140, 130, 170), border_radius=8)
-    pygame.draw.rect(surface, (168, 108, 120), (470, 140, 130, 170), border_radius=8)
-    index = frame // 12 % 4
-    app.sprites.draw(surface, 0, "idle", 1, index, 105, 290)
-    app.sprites.draw(surface, 1, "idle", -1, index, 535, 290)
+    if not getattr(app, "menu_fighters", None):
+        app.menu_fighters = [ShadowBoxer(pygame.Rect(40, 140, 130, 170), 1, seed=1),
+                             ShadowBoxer(pygame.Rect(470, 140, 130, 170), -1, seed=2)]
+    mine = colors.parse(app.options.get("fighter_color", "")) or sprites.COLORS[0]
+    for boxer, color in zip(app.menu_fighters, (mine, sprites.COLORS[1])):
+        pygame.draw.rect(surface, (168, 108, 120), boxer.box, border_radius=8)
+        if boxer.drawn != app.frame_count:  # one step per frame, whichever page draws
+            boxer.drawn = app.frame_count
+            boxer.update()
+        boxer.draw(surface, app.sprites, color)
     text.draw(surface, "MONO BRAWL", (C.WIDTH // 2, 70), 84, GOLD)
-    text.draw(surface, caption, (C.WIDTH // 2, 124), 22, CREAM)
-    items.draw(surface)
+    layer = pygame.Surface((C.WIDTH, C.HEIGHT), pygame.SRCALPHA)
+    text.draw(layer, caption, (C.WIDTH // 2, 124), 22, CREAM)
+    items.draw(layer)
+    if reel is not None:
+        reel.draw(surface, layer)
+    else:
+        surface.blit(layer, (0, 0))
     if hint is None:
         track = app.audio.current
         hint = f"Now playing: {track[:40]}   F6 mute  F7 prev  F8 next" if track else \
@@ -238,6 +509,7 @@ class MainMenu(Scene):
 
         versus = Item("LOCAL VERSUS", lambda: app.go(StageSelect(
             app, lambda level: app.go(fight.LocalFight(app, level)))))
+        self.reel = Reel(app, 0)
         self.items = home_items(app, ([versus] if C.LOCAL_PLAYERS > 1 else []) + [
             Item("DOJO", lambda: app.go(StageSelect(app, practice))),
             Item("LAN  >", lambda: app.go(lobby.LanMenu(app))),
@@ -255,7 +527,7 @@ class MainMenu(Scene):
         self.items.handle(event)
 
     def draw(self, surface):
-        draw_home(surface, self.app, self.frame, self.items, "MAIN MENU")
+        draw_home(surface, self.app, self.frame, self.items, "MAIN MENU", reel=self.reel)
 
 
 class UpdateScreen(Scene):
@@ -322,9 +594,10 @@ class UpdateScreen(Scene):
 class MenuPage(Scene):
     """A titled list of choices that opens other pages. Esc goes back."""
 
-    def __init__(self, app, title, items, back, hint=""):
+    def __init__(self, app, title, items, back, hint="", depth=1):
         super().__init__(app)
         self.title, self.back, self.hint = title, back, hint
+        self.reel = Reel(app, depth)
         self.items = home_items(app, items + [Item("BACK", back)])
         self.frame = 0
 
@@ -339,7 +612,7 @@ class MenuPage(Scene):
 
     def draw(self, surface):
         draw_home(surface, self.app, self.frame, self.items, "MAIN MENU  >  " + self.title,
-                  self.hint or None)
+                  self.hint or None, reel=self.reel)
 
 
 class StageSelect(Scene):
@@ -428,11 +701,14 @@ class SettingsScreen(Scene):
             items = [Item(f"{name}  >", page(name)) for name in self.CATEGORIES]
             items.append(Item("CONTROLS  >",
                               lambda: self.show(ControlsScreen(app, self.show, self.leave))))
+            items.append(Item("FIGHTER COLOUR  >",
+                              lambda: self.show(ColorScreen(app, self.show, self.leave))))
             items.append(Item("BACK", self.back))
             if leave:  # over a fight: the plain look
                 self.items = ItemList(app, items, top=130, spacing=32, width=300)
             else:
                 self.items = home_items(app, items)
+                self.reel = Reel(app, 1)
             return
         items = {
             "DISPLAY": [flag("Full screen", "fullscreen")],
@@ -544,7 +820,7 @@ class SettingsScreen(Scene):
     def draw(self, surface):
         if self.category is None and not self.leave:
             draw_home(surface, self.app, self.frame, self.items, "MAIN MENU  >  SETTINGS",
-                      "Pick a category.")
+                      "Pick a category.", reel=self.reel)
             return
         backdrop(surface)
         title = "SETTINGS" if not self.category else f"SETTINGS  >  {self.category}"

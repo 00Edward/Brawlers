@@ -142,7 +142,7 @@ The full move list, with damage numbers, is in
 | **LAN > Host > Spar** | Host a free fight: no rounds, knockouts counted, optional dummies. 2 to 4 fighters, the rest spectate. |
 | **LAN > Host > Match** | Host a match with rounds and a winner; the winner stays on for the next one. |
 | **Studio > Scenes / Actions** | Record or import voice lines for the dialogue scenes (Scenes) and the move pop-ups (Actions), and edit them. |
-| **Settings** | In categories: Display, Audio, Match Rules and Controls. Also available mid-fight from the Esc menu. |
+| **Settings** | In categories: Display, Audio, Match Rules, Controls and Fighter Colour (pick, type a hex code or set red/green/blue). Also available mid-fight from the Esc menu. |
 | **Update** | Pulls the latest version from GitHub and offers to restart. Copies downloaded as a ZIP get a link to download it again. |
 
 A two-players-on-one-keyboard mode exists but is switched off for now; see

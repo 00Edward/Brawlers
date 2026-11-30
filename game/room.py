@@ -12,6 +12,7 @@ Nothing here draws or reads the keyboard, so the tests can run rooms directly.
 
 import logging
 
+from . import colors as palette
 from . import config as C, net, sim, version
 from .levels import LEVELS
 
@@ -30,6 +31,7 @@ class Member:
         self.connection = connection  # None for the host
         self.mask = 0                  # the latest keys
         self.taps = 0                  # keys pressed since the last frame
+        self.color = ""                # "#RRGGBB" they chose, or "" for the default
 
 
 class Room:
@@ -117,6 +119,7 @@ class Room:
             connection.close()
             return
         member = Member(self.next_id, f"PLAYER {self.next_id + 1}", connection)
+        member.color = palette.clean(message.get("color"))
         self.next_id += 1
         self.members.append(member)
         self.queue.append(member.id)
@@ -157,9 +160,13 @@ class Room:
         dummies = range(len(self.lineup), count)
         self.game += 1
         self.playing = True
-        return sim.Match(self.level, self.rounds_to_win, self.round_seconds,
-                         backdrop=backdrop, fighters=count, mode=self.mode,
-                         dummies=dummies)
+        match = sim.Match(self.level, self.rounds_to_win, self.round_seconds,
+                          backdrop=backdrop, fighters=count, mode=self.mode,
+                          dummies=dummies)
+        for i, member_id in enumerate(self.lineup):
+            member = self.member(member_id)
+            match.colors[i] = member.color if member else ""
+        return match
 
     def rotate(self, winner_index=None):
         """Change who fights next. After a Match the winner stays on; everyone

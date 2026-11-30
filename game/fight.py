@@ -172,12 +172,13 @@ class FightScene(Scene):
         pygame.draw.rect(surface, GOLD, (90, 84, 460, 176), 3, border_radius=10)
         text.draw(surface, f"{labels[winner]} WINS!", (C.WIDTH // 2, 46), 64, GOLD)
         stage = pygame.Surface((200, 130), pygame.SRCALPHA)
-        self.app.sprites.draw(stage, winner, "victory", 1, self.over_frames // 20, 100, 127)
+        self.app.sprites.draw(stage, winner, "victory", 1, self.over_frames // 20, 100, 127,
+                              color=match.color(winner))
         surface.blit(pygame.transform.scale(stage, (260, 169)), (96, 81))
         losers = [i for i in range(count) if i != winner]
         for n, loser in enumerate(losers):
             self.app.sprites.draw(surface, loser, "ko", -1, 1, 440 + (n - (len(losers) - 1) / 2) * 56,
-                                  244 - n % 2 * 18)
+                                  244 - n % 2 * 18, color=match.color(loser))
         score = "    ".join(f"{labels[i]} {match.fighters[i].wins}" for i in range(count))
         text.draw(surface, score, (C.WIDTH // 2, 270), 22 if count > 2 else 26, CREAM)
         if self.over_frames >= VICTORY_INPUT_DELAY:
@@ -192,8 +193,9 @@ class FightScene(Scene):
 
 class LocalFight(FightScene):
     def __init__(self, app, level):
-        super().__init__(app, sim.Match(level, app.options["rounds_to_win"],
-                                        app.options["round_seconds"]))
+        match = sim.Match(level, app.options["rounds_to_win"], app.options["round_seconds"])
+        match.colors[0] = app.options["fighter_color"]
+        super().__init__(app, match)
 
     def rematch(self):
         self.show_new_match(self.new_match())
@@ -218,8 +220,9 @@ class PracticeFight(LocalFight):
     mode = "DOJO"
 
     def __init__(self, app, level, backdrop=None):
-        FightScene.__init__(self, app, sim.Match(level, practice=True, backdrop=backdrop),
-                            reveal=backdrop is not None)
+        match = sim.Match(level, practice=True, backdrop=backdrop)
+        match.colors[0] = app.options["fighter_color"]
+        FightScene.__init__(self, app, match, reveal=backdrop is not None)
 
     def tick(self):
         if not self.paused:
@@ -262,6 +265,7 @@ class HostFight(NetworkFight):
 
     def __init__(self, app, room):
         self.room = room
+        room.member(rooms.HOST).color = app.options["fighter_color"]
         super().__init__(app, room.new_match(backdrops.pick()))
         self.mode = f"LAN {room.mode.upper()}"
         items = [Item("Resume", self.resume), Item("Settings", self.open_settings)]

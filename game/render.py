@@ -361,7 +361,7 @@ class MatchView:
             red = fighter.flash > C.FLASH_FRAMES // 2 or fighter.flash // 3 % 2 == 1
             self._motion(world, fighter, attack)
             self.sprites.draw(world, i, fighter.state, fighter.facing, index,
-                              fighter.x, fighter.y,
+                              fighter.x, fighter.y, color=match.color(i),
                               flash=("gravity" if fighter.gravity_flash else "heavy")
                               if fighter.flash and red else None)
         for x, y, age, color in self.sparks:
@@ -460,7 +460,7 @@ class MatchView:
             # A swatch of the fighter's colour, so four fighters are easy to tell apart.
             swatch = (left + bar_w - 8, top + bar_h + 6) if mirrored else (left, top + bar_h + 6)
             surface.fill((30, 16, 32), (*swatch, 8, 12))
-            surface.fill(sprites.COLORS[i], (swatch[0] + 1, swatch[1] + 1, 6, 10))
+            surface.fill(match.color(i), (swatch[0] + 1, swatch[1] + 1, 6, 10))
             label = labels[i] if i < len(labels) else C.NAMES[i]
             if mirrored:
                 text.draw(surface, label, (left + bar_w - 12, top + bar_h + 6), size, anchor="topright")

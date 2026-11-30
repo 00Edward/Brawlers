@@ -43,7 +43,8 @@ DEFAULTS = {
     "rounds_to_win": 2,     # 1-3
     "round_seconds": 99,    # 0 (no limit), 60 or 99
     "last_ip": "",
-    "opening_track": "",  # music file that always plays first when the game opens
+    "opening_track": "",
+    "fighter_color": "",  # "#RRGGBB" for your fighter, or "" for the usual black  # music file that always plays first when the game opens
     "practice_scene": "scene_1",  # dialogue played before Practice; "" for none
     "keys": DEFAULT_KEYS,
 }
@@ -78,6 +79,9 @@ def load(path=C.SETTINGS_FILE):
             data[key] = saved[key]
     if isinstance(saved.get("practice_scene"), str):
         data["practice_scene"] = saved["practice_scene"][:64]
+    if isinstance(saved.get("fighter_color"), str):
+        from . import colors
+        data["fighter_color"] = colors.clean(saved["fighter_color"])
     if isinstance(saved.get("opening_track"), str):
         data["opening_track"] = os.path.basename(saved["opening_track"])[:200]
     if isinstance(saved.get("last_ip"), str):

@@ -6,6 +6,7 @@ play run exactly the same code. Inputs are bit masks, one per player per frame.
 
 import os
 
+from . import colors as palette
 from . import config as C
 from .levels import LEVELS
 
@@ -146,6 +147,7 @@ class Match:
         spawns = spawn_points(level, fighters)
         middle = C.WIDTH / 2
         self.fighters = [Fighter(x, 1 if x <= middle else -1) for x in spawns]
+        self.colors = [""] * fighters  # "#RRGGBB" a player chose, or "" for the default
         self.round = 0
         self.winner = None      # match winner: fighter index
         self.round_winner = None
@@ -156,6 +158,12 @@ class Match:
         self.start_round()
         if self.free:
             self.phase = "fight"
+
+    def color(self, i):
+        """The colour to draw fighter i in."""
+        from .sprites import COLORS
+        chosen = palette.parse(self.colors[i]) if i < len(self.colors) else None
+        return chosen or COLORS[i % len(COLORS)]
 
     @property
     def practice(self):
@@ -898,7 +906,7 @@ class Match:
     def snapshot(self):
         return {
             "level": self.level, "backdrop": self.backdrop, "mode": self.mode,
-            "dummies": sorted(self.dummies),
+            "dummies": sorted(self.dummies), "colors": list(self.colors),
             "rounds_to_win": self.rounds_to_win,
             "round_seconds": self.round_seconds, "round": self.round,
             "winner": self.winner, "round_winner": self.round_winner,
@@ -950,6 +958,9 @@ class Match:
         self.mode, self.dummies = data["mode"], dummies
         if len(self.fighters) != count:
             self.fighters = [Fighter(0, 1) for _ in range(count)]
+        chosen = data.get("colors")
+        chosen = chosen if isinstance(chosen, list) else []
+        self.colors = [palette.clean(chosen[i]) if i < len(chosen) else "" for i in range(count)]
         self.backdrop = backdrop
         self.winner, self.round_winner = winners
         (self.rounds_to_win, self.round_seconds, self.round,

@@ -284,7 +284,8 @@ class JoinScreen(Scene):
                 self.connection = self.connector.connection
                 self.connector = None
                 self.connection.send({"t": "hello", "v": C.PROTOCOL_VERSION,
-                                      "build": version.BUILD})
+                                      "build": version.BUILD,
+                                      "color": self.app.options["fighter_color"]})
                 self.deadline = time.monotonic() + 6
                 self.status = "Connected. Waiting for the host..."
         elif self.connection:
@@ -340,5 +341,5 @@ class HostMenu(MenuPage):
         super().__init__(app, "LAN  >  HOST", [
             Item("SPAR", lambda: app.go(RoomLobby(app, "spar"))),
             Item("MATCH", lambda: app.go(RoomLobby(app, "match"))),
-        ], lambda: app.go(LanMenu(app)),
-            hint="Spar: no rounds, knockouts are counted.  Match: rounds and a winner.")
+        ], lambda: app.go(LanMenu(app)), depth=2,
+hint="Spar: no rounds, knockouts are counted.  Match: rounds and a winner.")

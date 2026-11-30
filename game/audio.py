@@ -17,6 +17,7 @@ from . import scenes, voice
 
 MUSIC_TYPES = (".mp3", ".ogg", ".wav", ".flac")
 TRACK_END = pygame.USEREVENT + 1
+_MADE = {}  # (rate, channels) -> {name: sound data}, so effects are generated once
 
 
 def list_tracks(folder=C.MUSIC_DIR):
@@ -168,10 +169,40 @@ class Audio:
                 value = wave * (1 - noise) + rng.uniform(-1, 1) * noise
                 sample = int(value * level * (1 - t) ** 2 * 32767)
                 samples.extend([sample] * channels)
-            return pygame.mixer.Sound(buffer=samples.tobytes())
+            return samples.tobytes()
 
+        def reel(clicks, seconds, ding):
+            """A slot machine reel: clicks that slow down, then a ding."""
+            total = int(rate * seconds)
+            wave = [0.0] * total
+            span = total * (0.7 if ding else 0.95)
+            for k in range(clicks):
+                start = int(span * (k / clicks) ** 1.5)
+                length = int(rate * 0.006)
+                pitch = 1800 + k * 60
+                for i in range(length):
+                    if start + i < total:
+                        square = 1.0 if math.sin(2 * math.pi * pitch * i / rate) > 0 else -1.0
+                        wave[start + i] += square * 0.22 * (1 - i / length)
+            if ding:
+                start = int(total * 0.72)
+                for i in range(total - start):
+                    t = i / rate
+                    tone = math.sin(2 * math.pi * 1320 * t) + 0.4 * math.sin(2 * math.pi * 2640 * t)
+                    wave[start + i] += tone * 0.16 * math.exp(-t * 14)
+            samples = array.array("h")
+            for value in wave:
+                samples.extend([int(max(-1.0, min(1.0, value)) * 32767)] * channels)
+            return samples.tobytes()
+
+        key = (rate, channels)
+        if key in _MADE:  # generating them is slow; once per run is enough
+            self.sounds = {name: pygame.mixer.Sound(buffer=data) for name, data in _MADE[key].items()}
+            return
         try:
-            self.sounds = {
+            made = {
+                "reel": reel(11, 0.46, True),
+                "reel_back": reel(6, 0.22, False),
                 "punch": make(0.09, 500, 200, 0.8, 0.18),
                 "kick": make(0.14, 300, 90, 0.8, 0.2),
                 "sweep": make(0.18, 240, 60, 0.9, 0.24),
@@ -201,6 +232,8 @@ class Audio:
                 "fight": make(0.35, 660, 880, 0.0, 0.22),
                 "menu": make(0.05, 700, 700, 0.0, 0.12),
             }
+            _MADE[key] = made
+            self.sounds = {name: pygame.mixer.Sound(buffer=data) for name, data in made.items()}
         except (pygame.error, ValueError):
             logging.warning("Sound effects are unavailable", exc_info=True)
 
