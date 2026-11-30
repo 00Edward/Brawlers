@@ -47,7 +47,9 @@ DEFAULTS = {
     "muted": False,
     "repeat": "all",  # all, one or off
     "fighter_color": "",  # "#RRGGBB" for your fighter, or "" for the usual black
-    "fighter_color_2": "",  # the other fighter (Dojo dummy, player 2), or "" for white  # music file that always plays first when the game opens
+    "fighter_color_2": "",  # CPU 1 (right-hand box, Dojo), or "" for white
+    "fighter_color_3": "",  # CPU 2, or "" for gold
+    "cpus": 1,              # CPUs in the right-hand box and the Dojo: 1 or 2  # music file that always plays first when the game opens
     "practice_scene": "scene_1",  # dialogue played before Practice; "" for none
     "keys": DEFAULT_KEYS,
 }
@@ -83,7 +85,9 @@ def load(path=C.SETTINGS_FILE):
     if isinstance(saved.get("practice_scene"), str):
         data["practice_scene"] = saved["practice_scene"][:64]
     from . import colors
-    for key in ("fighter_color", "fighter_color_2"):
+    if saved.get("cpus") in (1, 2):
+        data["cpus"] = saved["cpus"]
+    for key in ("fighter_color", "fighter_color_2", "fighter_color_3"):
         if isinstance(saved.get(key), str):
             data[key] = colors.clean(saved[key])
     if isinstance(saved.get("opening_track"), str):

@@ -186,7 +186,8 @@ the sea: a **RING OUT**.
 
 ## Dojo
 
-The Dojo puts you against a dummy that stands still. It respawns at full health
+The Dojo puts you against one or two CPU dummies (Settings > Fighters > CPUs)
+that stand still. It respawns at full health
 about 1.5 seconds after every knockout, and your knockouts are counted next to
 your name. There is no timer and no rounds; press **Esc** and choose **Leave
 match** to go back.

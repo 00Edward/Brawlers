@@ -131,6 +131,7 @@ class Item:
         self.adjust = adjust    # called with -1 or +1 on Left/Right
         self.children = children  # a function giving the choices it drops down
         self.child = False      # shown as a bubble under the choice it came from
+        self.disabled = False   # shown darkened, and cannot be chosen
 
     def text(self):
         return self.label() if callable(self.label) else self.label
@@ -143,6 +144,7 @@ class ItemList:
     the lines above simply go out of sight as you move down the list."""
 
     WHEEL_AFTER = 6  # more choices than this make a waterfall
+    FIT = 160        # height a squeezed list may take
     DEPTH = 180      # how far down the screen the waterfall runs
 
     def __init__(self, app, items, top, spacing=30, size=28, width=380, center=C.WIDTH // 2,
@@ -157,7 +159,20 @@ class ItemList:
 
     @property
     def spinning(self):
-        return self.wheel and len(self.items) > self.WHEEL_AFTER
+        # A drop-down keeps the whole list in view (squeezed), so it never spins.
+        return self.wheel and len(self.items) > self.WHEEL_AFTER and \
+            not any(item.disabled for item in self.items)
+
+    @property
+    def step(self):
+        """Line spacing: squeezed to fit when a drop-down makes the list long."""
+        if self.wheel and len(self.items) > self.WHEEL_AFTER:
+            return min(self.spacing, self.FIT / (len(self.items) - 1))
+        return self.spacing
+
+    @property
+    def text_size(self):
+        return min(self.size, round(self.size * self.step / self.spacing) + 4)
 
     @property
     def middle(self):
@@ -183,9 +198,9 @@ class ItemList:
             height = max(8, round(self.spacing * scale))
             return pygame.Rect(self.center - self.width // 2, round(y - height / 2),
                                self.width, height)
-        return pygame.Rect(self.center - self.width // 2,
-                           self.top + i * self.spacing - self.spacing // 2,
-                           self.width, self.spacing)
+        step = self.step
+        return pygame.Rect(self.center - self.width // 2, round(self.top + i * step - step / 2),
+                           self.width, max(8, round(step)))
 
     def visible(self, i):
         if not self.spinning:
@@ -194,11 +209,16 @@ class ItemList:
         return offset > -0.45 and self.place(i)[0] < self.top + self.DEPTH
 
     def move(self, step):
-        self.index = (self.index + step) % len(self.items)
+        for _ in range(len(self.items)):  # skip lines that cannot be chosen
+            self.index = (self.index + step) % len(self.items)
+            if not self.items[self.index].disabled:
+                break
         self.app.audio.sfx("menu")
 
     def activate(self, direction=0):
         item = self.items[self.index]
+        if item.disabled:
+            return
         if direction and item.adjust:
             item.adjust(direction)
         elif not direction and item.action:
@@ -226,7 +246,8 @@ class ItemList:
         elif event.type in (pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN):
             pos = self.app.to_canvas(event.pos)
             for i in range(len(self.items)):
-                if not self.visible(i) or not self.rect(i).collidepoint(pos):
+                if not self.visible(i) or not self.rect(i).collidepoint(pos) \
+                        or self.items[i].disabled:
                     continue
                 if self.spinning and event.type == pygame.MOUSEMOTION:
                     break  # the wheel turns by clicking, not by hovering
@@ -248,16 +269,24 @@ class ItemList:
 
     def draw(self, surface):
         if not self.spinning:
+            size = self.text_size
             for i, item in enumerate(self.items):
                 selected = i == self.index
                 rect = self.rect(i)
                 if item.child:  # a bubble dropped down from the choice above
                     pygame.draw.rect(surface, (120, 70, 120) if selected else (66, 46, 88),
-                                     rect.inflate(-24, -6), border_radius=rect.h // 2)
+                                     rect.inflate(-24, -4), border_radius=rect.h // 2)
                 elif selected:
                     pygame.draw.rect(surface, (120, 70, 120), rect.inflate(0, -4), border_radius=4)
+                if item.disabled:  # a dark hue: out of reach until the drop-down closes
+                    shade = pygame.Surface((rect.w - 40, max(4, rect.h - 4)), pygame.SRCALPHA)
+                    pygame.draw.rect(shade, (14, 6, 20, 150), shade.get_rect(),
+                                     border_radius=shade.get_height() // 2)
+                    surface.blit(shade, shade.get_rect(center=rect.center))
+                    text.draw(surface, item.text(), rect.center, size, (110, 92, 120))
+                    continue
                 text.draw(surface, item.text(), rect.center,
-                          self.size - 4 if item.child else self.size, GOLD if selected else CREAM)
+                          size - 3 if item.child else size, GOLD if selected else CREAM)
             return
         # Turn the wheel toward the chosen line; going round the end spins it fully.
         self.scroll += (self.index - self.scroll) * 0.3
@@ -358,9 +387,12 @@ class ShadowBoxer:
         ("air", "jump_punch"), ("air", "flying_kick"), ("air", "dive_bomb"), ("air",),
     )
 
-    def __init__(self, box, facing, seed=0):
+    def __init__(self, box, facing, seed=0, spot=None):
         import random
         self.box, self.facing = box, facing
+        # Where in the box it stands: by default near the side it faces away from.
+        self.spot = spot if spot is not None else \
+            (box.x + 46 if facing == 1 else box.right - 46)
         self.rng = random.Random(seed)
         self.queue = []
         self.state, self.timer, self.length = "idle", 0, 30
@@ -415,7 +447,7 @@ class ShadowBoxer:
             state = "fall"
         attack = C.ATTACKS.get(state)
         index = sprites.frame_index(state, self.timer, attack)
-        x = self.box.x + 46 + self.drift if self.facing == 1 else self.box.right - 46 + self.drift
+        x = self.spot + self.drift
         y = self.box.bottom - 12 - self.lift
         surface.set_clip(self.box.inflate(-4, -4))
         sprite_set.draw(surface, 0, state, self.facing, index, x, y, color=color)
@@ -488,24 +520,36 @@ def draw_home(surface, app, frame, items, caption, hint=None, reel=None):
     in the menus you are, and the current list of choices (spinning in on its
     reel when the page has just opened)."""
     backdrop(surface)
-    if not getattr(app, "menu_fighters", None):
-        app.menu_fighters = [ShadowBoxer(pygame.Rect(40, 140, 130, 170), 1, seed=1),
-                             ShadowBoxer(pygame.Rect(470, 140, 130, 170), -1, seed=2)]
+    user_box, cpu_box = pygame.Rect(40, 140, 130, 170), pygame.Rect(470, 140, 130, 170)
+    cpus = app.options.get("cpus", 1)
+    if len(getattr(app, "menu_fighters", None) or []) != 1 + cpus:
+        if cpus == 1:
+            cpu_spots = [ShadowBoxer(cpu_box, -1, seed=2)]
+        else:  # two CPUs share the box, facing each other
+            cpu_spots = [ShadowBoxer(cpu_box, -1, seed=2, spot=cpu_box.right - 36),
+                         ShadowBoxer(cpu_box, 1, seed=3, spot=cpu_box.x + 36)]
+        app.menu_fighters = [ShadowBoxer(user_box, 1, seed=1)] + cpu_spots
     app.color_wheels = {}
     mouse = app.to_canvas(pygame.mouse.get_pos()) if pygame.mouse.get_focused() else (-1, -1)
+    for box, label, corner, owner in ((user_box, "USER", (user_box.right - 14, user_box.top + 14), 0),
+                                      (cpu_box, "CPU" if cpus == 1 else "CPU x2",
+                                       (cpu_box.left + 14, cpu_box.top + 14), 1)):
+        pygame.draw.rect(surface, (168, 108, 120), box, border_radius=8)
+        # The label in the outer corner; the colour wheel in the inner one.
+        if owner == 0:
+            text.draw(surface, label, (box.x + 8, box.top + 6), 18, CREAM, anchor="topleft")
+        else:
+            text.draw(surface, label, (box.right - 8, box.top + 6), 18, CREAM, anchor="topright")
+        button = pygame.Rect(0, 0, 24, 24)
+        button.center = corner
+        app.color_wheels[owner] = button
     for player, boxer in enumerate(app.menu_fighters):
-        pygame.draw.rect(surface, (168, 108, 120), boxer.box, border_radius=8)
         if boxer.drawn != app.frame_count:  # one step per frame, whichever page draws
             boxer.drawn = app.frame_count
             boxer.update()
         boxer.draw(surface, app.sprites, fighter_color(app, player))
-        # The colour-wheel button sits in the corner nearest the middle of the screen.
-        corner = (boxer.box.right - 14, boxer.box.top + 14) if player == 0 else \
-            (boxer.box.left + 14, boxer.box.top + 14)
-        button = pygame.Rect(0, 0, 24, 24)
-        button.center = corner
-        app.color_wheels[player] = button
-        _color_wheel(surface, corner, 8, button.collidepoint(mouse))
+    for owner, button in app.color_wheels.items():
+        _color_wheel(surface, button.center, 8, button.collidepoint(mouse))
     text.draw(surface, "MONO BRAWL", (C.WIDTH // 2, 70), 84, GOLD)
     text.draw(surface, caption, (C.WIDTH // 2, 124), 22, CREAM)
     layer = pygame.Surface((C.WIDTH, C.HEIGHT), pygame.SRCALPHA)
@@ -596,7 +640,10 @@ class HomePage(Scene):
             bubbles = header.children()
             for bubble in bubbles:
                 bubble.child = True
-            self.items.items = [header] + bubbles + [self.back_item]
+            self.items.items = (self.base[:self.open + 1] + bubbles + self.base[self.open + 1:]
+                                + [self.back_item])
+        for item in self.base:  # only the bubbles (and BACK) can be chosen while open
+            item.disabled = self.open is not None
         self.items.index = min(self.items.index, len(self.items.items) - 1)
 
     def toggle(self, i):
@@ -605,9 +652,9 @@ class HomePage(Scene):
             return
         self.open = i
         self.reel = Reel(self.app, self.depth + 1)  # spins down, with the reel sound
-        self.items.index = 1
-        self.items.scroll = 1.0
         self.rebuild()
+        self.items.index = i + 1  # the first bubble
+        self.items.scroll = float(i + 1)
 
     def close_drop_down(self):
         index = self.open
@@ -923,8 +970,7 @@ class SettingsScreen(HomePage):
                     items.append(Item(f"{name}  >", lambda name=name: self.show(
                         SettingsScreen(app, self.show, leave, name))))
             items.append(Item("CONTROLS  >", lambda: self.show(ControlsScreen(app, self.show, leave))))
-            items.append(Item("FIGHTER COLOUR  >", lambda: self.show(ColorPage(
-                app, 0, back=lambda: self.show(SettingsScreen(app, self.show, leave))))))
+            items.append(expander("FIGHTERS", self.fighter_items))
             caption, depth = "MAIN MENU  >  SETTINGS", 1
         else:
             items = self.section_items(category)
@@ -932,6 +978,21 @@ class SettingsScreen(HomePage):
         if leave:
             caption = caption.replace("MAIN MENU  >  ", "")
         super().__init__(app, caption, items, depth, self.hint_line, leave)
+
+    def fighter_items(self):
+        """USER and CPU colours, and how many CPUs."""
+        app, leave = self.app, self.leave
+
+        def colour(player):
+            return lambda: self.show(ColorPage(
+                app, player, back=lambda: self.show(SettingsScreen(app, self.show, leave))))
+        items = [Item(lambda: f"CPUs:  < {app.options.get('cpus', 1)} >",
+                      lambda: set_cpus(app, 3 - app.options.get("cpus", 1)),
+                      adjust=lambda d: set_cpus(app, app.options.get("cpus", 1) + d)),
+                 Item("USER COLOUR  >", colour(0)), Item("CPU 1 COLOUR  >", colour(1))]
+        if app.options.get("cpus", 1) == 2:
+            items.append(Item("CPU 2 COLOUR  >", colour(2)))
+        return items
 
     def section_items(self, category):
         app, o = self.app, self.app.options
@@ -980,6 +1041,8 @@ class SettingsScreen(HomePage):
             return self.controls.hint()
         if part == "FIGHTER COLOUR":
             return self.colour.hint()
+        if part == "FIGHTERS":
+            return "The USER is on the left of the menu; the CPUs are on the right."
         if part is None:
             return "Pick a category. Esc goes back."
         return self.HINTS[part]
@@ -1113,12 +1176,18 @@ class ColorScreen(HomePage):
         self.show(SettingsScreen(self.app, self.show, self.leave))
 
 
-COLOR_KEYS = ("fighter_color", "fighter_color_2")  # the left and right fighter
+COLOR_KEYS = ("fighter_color", "fighter_color_2", "fighter_color_3")  # USER, CPU 1, CPU 2
+FIGHTER_NAMES = ("USER", "CPU 1", "CPU 2")
 
 
 def fighter_color(app, player):
-    """The colour chosen for fighter 1 (you) or 2, or the usual one."""
+    """The colour chosen for the user (0), CPU 1 or CPU 2, or the usual one."""
     return colors.parse(app.options.get(COLOR_KEYS[player], "")) or sprites.COLORS[player]
+
+
+def set_cpus(app, count):
+    app.options["cpus"] = max(1, min(2, count))
+    settings.save(app.options)
 
 
 def _color_wheel(surface, center, radius, hover):
@@ -1200,10 +1269,11 @@ class ColorPage(Scene):
     RESET = pygame.Rect(286, 298, 148, 26)
     BACK = pygame.Rect(442, 298, 148, 26)
 
+    TAB_Y = 58
+
     def __init__(self, app, player=0, back=None):
         super().__init__(app)
-        self.player = player
-        self.key = COLOR_KEYS[player]
+        self.choose(player)
         self.go_back = back or (lambda: app.go(MainMenu(app)))
         self.frame = 0
         self.dragging = None
@@ -1211,9 +1281,25 @@ class ColorPage(Scene):
         self.entry = ""     # the hex digits typed so far
         self.fields = ["", "", ""]  # red, green and blue typed so far
         self.field = 0      # which of them is being typed
-        self.hsv = self.hsv_of(fighter_color(app, player))
         self.square_hue = None
         self.square = None
+
+    def choose(self, player):
+        """Edit the USER (0), CPU 1 or CPU 2."""
+        self.player = player
+        self.key = COLOR_KEYS[player]
+        self.hsv = self.hsv_of(fighter_color(self.app, player))
+
+    def tabs(self):
+        """[(player, label, rect)] for the tree at the top: USER, CPU 1 (, CPU 2), CPUs."""
+        count = 1 + self.app.options.get("cpus", 1)
+        rows, x = [], 286
+        for player in range(count):
+            rect = pygame.Rect(x, self.TAB_Y - 9, 72, 18)
+            rows.append((player, FIGHTER_NAMES[player], rect))
+            x += 78
+        rows.append(("cpus", f"CPUs: {count - 1}", pygame.Rect(x, self.TAB_Y - 9, 72, 18)))
+        return rows
 
     @staticmethod
     def hsv_of(rgb):
@@ -1325,12 +1411,25 @@ class ColorPage(Scene):
                 self.start_typing("hex")
             elif event.key == pygame.K_TAB:
                 self.start_typing("rgb")
+            elif event.key in (pygame.K_UP, pygame.K_DOWN):  # the next fighter in the tree
+                count = 1 + self.app.options.get("cpus", 1)
+                self.choose((self.player + (1 if event.key == pygame.K_DOWN else -1)) % count)
             elif event.key in (pygame.K_LEFT, pygame.K_RIGHT):  # nudge the hue
                 self.hsv[0] = (self.hsv[0] + (-6 if event.key == pygame.K_LEFT else 6)) % 360
                 self.set_hsv(save=True)
             return
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             pos = self.app.to_canvas(event.pos)
+            for player, label, rect in self.tabs():
+                if rect.collidepoint(pos):
+                    if player == "cpus":  # one CPU or two
+                        set_cpus(self.app, 3 - self.app.options.get("cpus", 1))
+                        if self.player > self.app.options["cpus"]:
+                            self.choose(1)
+                    else:
+                        self.choose(player)
+                    self.app.audio.sfx("menu")
+                    return
             if self.SQUARE.collidepoint(pos):
                 self.dragging = "square"
                 self.pick(pos)
@@ -1369,8 +1468,12 @@ class ColorPage(Scene):
 
     def draw(self, surface):
         backdrop(surface)
-        whose = "FIGHTER 1 (YOU)" if self.player == 0 else "FIGHTER 2"
-        text.draw(surface, f"{whose}  COLOUR", (C.WIDTH // 2, 38), 34, GOLD)
+        text.draw(surface, f"COLOUR  >  {FIGHTER_NAMES[self.player]}", (C.WIDTH // 2, 30), 30, GOLD)
+        for player, label, rect in self.tabs():
+            chosen = player == self.player
+            pygame.draw.rect(surface, (120, 70, 120) if chosen else (66, 46, 88), rect,
+                             border_radius=rect.h // 2)
+            text.draw(surface, label, rect.center, 16, GOLD if chosen else CREAM)
         # The fighter, large, on the box colour so any colour shows up.
         panel = pygame.Rect(40, 74, 220, 232)
         pygame.draw.rect(surface, (168, 108, 120), panel, border_radius=10)
@@ -1419,7 +1522,7 @@ class ColorPage(Scene):
         elif self.typing == "hex":
             hint = "Type six hex digits, then Enter. Esc cancels."
         else:
-            hint = "Click or drag on the square and the strip. Left/Right shift the hue. Esc goes back."
+            hint = "Pick USER or a CPU at the top. Drag on the square and strip. Esc goes back."
         text.draw(surface, hint, (C.WIDTH // 2, C.HEIGHT - 12), 18, DIM)
 
 

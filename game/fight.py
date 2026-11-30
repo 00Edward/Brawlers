@@ -222,14 +222,19 @@ class PracticeFight(LocalFight):
     mode = "DOJO"
 
     def __init__(self, app, level, backdrop=None):
-        match = sim.Match(level, practice=True, backdrop=backdrop)
-        match.colors[0] = app.options["fighter_color"]
-        match.colors[1] = app.options.get("fighter_color_2", "")
+        cpus = app.options.get("cpus", 1)
+        match = sim.Match(level, practice=True, backdrop=backdrop, fighters=1 + cpus,
+                          dummies=range(1, 1 + cpus))
+        for i, key in enumerate(("fighter_color", "fighter_color_2", "fighter_color_3")[:1 + cpus]):
+            match.colors[i] = app.options.get(key, "")
         FightScene.__init__(self, app, match, reveal=backdrop is not None)
+
+    def labels(self):
+        return ["YOU", "CPU 1", "CPU 2"][:len(self.match.fighters)]
 
     def tick(self):
         if not self.paused:
-            self.match.step((self.local_input(0), 0))
+            self.match.step((self.local_input(0),))
             self.effects(self.match.events)
             self.animate()
 

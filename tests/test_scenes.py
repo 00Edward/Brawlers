@@ -533,12 +533,16 @@ class MenuTests(Base):
         menu.items.items[1].action()
         lan = self.app.scene
         self.assertEqual([i.text() for i in lan.items.items], ["JOIN", "HOST  >", "BACK"])
-        lan.items.items[1].action()  # HOST drops down its bubbles; the rest step aside
+        lan.items.items[1].action()  # HOST drops its bubbles down in place
         self.assertIs(self.app.scene, lan)
-        self.assertEqual([i.text() for i in lan.items.items], ["HOST  >", "SPAR", "MATCH", "BACK"])
-        self.assertTrue(lan.items.items[1].child)
+        self.assertEqual([i.text() for i in lan.items.items],
+                         ["JOIN", "HOST  >", "SPAR", "MATCH", "BACK"])
+        self.assertTrue(lan.items.items[2].child)
+        self.assertTrue(lan.items.items[0].disabled and lan.items.items[1].disabled)
         self.assertEqual(lan.caption_text(), "MAIN MENU  >  LAN  >  HOST")
-        lan.items.index = 3
+        self.assertEqual(lan.items.index, 2)  # on SPAR
+        self.key(pygame.K_UP)       # JOIN and HOST are darkened: the cursor skips them
+        self.assertEqual(lan.items.index, 4)  # round to BACK
         self.key(pygame.K_RETURN)  # the BACK on screen closes the drop-down first...
         self.assertEqual([i.text() for i in lan.items.items], ["JOIN", "HOST  >", "BACK"])
         lan.items.items[1].action()
@@ -554,13 +558,21 @@ class MenuTests(Base):
         self.app.go(settings_page)
         self.assertEqual([i.text() for i in settings_page.items.items],
                          ["DISPLAY  >", "AUDIO  >", "MATCH RULES  >", "CONTROLS  >",
-                          "FIGHTER COLOUR  >", "BACK"])
+                          "FIGHTERS  >", "BACK"])
         # A short category drops down in place...
         settings_page.items.items[2].action()  # MATCH RULES
         self.assertEqual(settings_page.section(), "MATCH RULES")
         labels = [i.text() for i in settings_page.items.items]
-        self.assertEqual((labels[0], labels[-1]), ("MATCH RULES  >", "BACK"))
-        self.assertNotIn("DISPLAY  >", labels)
+        # Its settings appear under it and push CONTROLS and the rest down.
+        self.assertEqual(labels, ["DISPLAY  >", "AUDIO  >", "MATCH RULES  >",
+                                  "Rounds to win:  < 2 >", "Round time:  < 99s >",
+                                  "CONTROLS  >", "FIGHTERS  >", "BACK"])
+        chooseable = [i.text() for i in settings_page.items.items if not i.disabled]
+        self.assertEqual(chooseable, ["Rounds to win:  < 2 >", "Round time:  < 99s >", "BACK"])
+        self.assertFalse(settings_page.items.spinning)  # all in view, squeezed
+        bottom = settings_page.items.rect(len(labels) - 1).bottom
+        self.assertLessEqual(bottom, 340)
+        settings_page.draw(self.app.canvas)
         self.app.frame()
         self.key(pygame.K_ESCAPE)
         self.assertIsNone(settings_page.section())
@@ -998,6 +1010,64 @@ class ColorPageTests(Base):
         self.assertEqual(len(page.previews), 3)
         self.app.go(page)
         self.app.frame()
+
+
+class CpuTests(Base):
+    def test_user_left_cpus_right_and_two_cpus_spar_in_one_box(self):
+        self.app.go(menus.MainMenu(self.app))
+        self.app.frame()
+        self.assertEqual(len(self.app.menu_fighters), 2)
+        menus.set_cpus(self.app, 2)
+        self.app.frame()
+        user, cpu1, cpu2 = self.app.menu_fighters
+        self.assertEqual(cpu1.box, cpu2.box)            # the same box...
+        self.assertEqual((cpu1.facing, cpu2.facing), (-1, 1))  # ...facing each other
+        self.assertLess(cpu2.spot, cpu1.spot)
+        self.assertNotEqual(user.box, cpu1.box)
+        menus.set_cpus(self.app, 5)                     # two at most for now
+        self.assertEqual(self.app.options["cpus"], 2)
+
+    def test_fighters_tree_in_settings(self):
+        page = menus.SettingsScreen(self.app)
+        self.app.go(page)
+        fighters = [i.text() for i in page.items.items].index("FIGHTERS  >")
+        page.items.items[fighters].action()
+        labels = [i.text() for i in page.items.items]
+        self.assertEqual(labels[fighters + 1:fighters + 4],
+                         ["CPUs:  < 1 >", "USER COLOUR  >", "CPU 1 COLOUR  >"])
+        page.items.index = fighters + 1
+        self.key(pygame.K_RIGHT)
+        self.assertEqual(self.app.options["cpus"], 2)
+        page.rebuild()
+        self.assertIn("CPU 2 COLOUR  >", [i.text() for i in page.items.items])
+
+    def test_colour_page_tabs(self):
+        menus.set_cpus(self.app, 2)
+        page = menus.ColorPage(self.app, 0)
+        self.app.go(page)
+        self.assertEqual([label for _, label, _ in page.tabs()], ["USER", "CPU 1", "CPU 2", "CPUs: 2"])
+        self.key(pygame.K_DOWN)
+        self.key(pygame.K_DOWN)
+        self.assertEqual((page.player, page.key), (2, "fighter_color_3"))
+        rect = [r for who, _, r in page.tabs() if who == "cpus"][0]
+        view = self.app.viewport()
+        at = (view.x + rect.centerx * view.w / C.WIDTH, view.y + rect.centery * view.h / C.HEIGHT)
+        self.app.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=at, button=1))
+        self.assertEqual((self.app.options["cpus"], page.player), (1, 1))  # CPU 2 is gone
+        page.draw(self.app.canvas)
+
+    def test_dojo_with_two_cpus(self):
+        from game import fight
+        menus.set_cpus(self.app, 2)
+        self.app.options["fighter_color_3"] = "#00FF00"
+        dojo = fight.PracticeFight(self.app, 0)
+        self.app.go(dojo)
+        self.assertEqual(len(dojo.match.fighters), 3)
+        self.assertEqual(dojo.match.dummies, {1, 2})
+        self.assertEqual(dojo.labels(), ["YOU", "CPU 1", "CPU 2"])
+        self.assertEqual(dojo.match.color(2), (0, 255, 0))
+        for _ in range(5):
+            self.app.frame()
 
 
 class CalloutTests(Base):
