@@ -7,9 +7,10 @@
 Open **SETTINGS** from the main menu, or press **Esc** during a fight and choose
 **Settings**. Settings are grouped into **DISPLAY**, **AUDIO**, **MATCH RULES**,
 **CONTROLS** and **FIGHTER COLOUR**, all shown on the main menu screen itself.
-Choosing a category drops its settings down as bubbles below it, and the other
-categories step aside; **Esc** or the **BACK** line closes the drop-down, and
-pressing it again leaves Settings. **LAN > HOST** works the same way, dropping
+A short category (Display, Match Rules) drops its settings down as bubbles
+below it and the other categories step aside; **Esc** or the **BACK** line
+closes the drop-down, and pressing it again leaves Settings. Long ones (Audio,
+Controls, Fighter colour) open their own page. **LAN > HOST** works the same way, dropping
 down **SPAR** and **MATCH**. Long pages turn like a slot wheel: the chosen line is
 in the middle and the others shrink and fade above and below it. Changes are saved straight away to
 `settings.json` in the game folder. Delete that file to go back to the defaults.
@@ -33,15 +34,17 @@ Round settings changed mid-fight apply from the next match.
 
 ## Fighter colour
 
-**Settings > Fighter colour** sets the colour of your fighter:
+Click the small **colour wheel** in the inner top corner of either fighter box
+on the main menu (or choose **Settings > Fighter colour**). The colour page has:
 
-- run through the 16 ready-made colours on the **Colour** line with Left/Right,
-- or change **Red**, **Green** and **Blue** with Left/Right (5 at a time), or
-  press Enter on one of them and type a number from 0 to 255,
-- or press Enter on **Hex** and type a code such as `FF8800`.
+- a **colour picker**: click or drag on the square (how strong and how bright)
+  and on the strip beside it (which colour); Left/Right shift the colour too,
+- **one line** for typing: a hex code such as `#FF8800`, or red, green, blue
+  such as `255,136,0` (click the line or press Enter, type, then Enter),
+- **USUAL COLOUR** to go back to the default.
 
-The fighter on the left of the main menu shows the colour as you change it.
-**Use the usual colour** goes back to the default (black). Your colour shows in
+The left box is you (normally black); the right box is fighter 2 (normally
+white), which also colours the Dojo dummy. Your colour shows in
 the Dojo, on the main menu, and to everyone in LAN games; fighters who have not
 chosen one keep the usual black, white, gold or blue for their place.
 
@@ -53,13 +56,25 @@ The game ships without music. To add some:
 - copy files into the `music` folder inside the game folder, or
 - in windowed mode (F11), drag music files onto the game window.
 
-MP3, OGG, WAV and FLAC all work. Music starts by itself when the game opens and
-plays the tracks in turn (or shuffled).
+MP3, OGG, WAV and FLAC all work. Music starts by itself when the game opens.
 
-The top left of every screen except the fight shows what is playing, with three
-buttons and their keys: **mute** (F6), **previous track** (F7) and **next track**
-(F8; F5 works too). Click them or press the keys; the keyboard's own media keys
-work as well. Mute is remembered between games.
+The music plays from a **queue**, like a streaming playlist: the order is made
+once (shuffled, or A to Z with Shuffle off), and previous and next walk along
+it, so going back and forward always returns to the same songs. A song more
+than three seconds in goes back to its own start first.
+
+The top left of every screen except the fight shows what is playing, with five
+buttons and their keys:
+
+| Button | Key | Does |
+|---|---|---|
+| Mute | F6 | Mutes and unmutes; remembered between games |
+| Previous | F7 | The song before in the queue |
+| Next | F8 (or F5) | The next song in the queue |
+| Reshuffle | F9 | A new shuffled order; the song playing keeps playing |
+| Repeat | F10 | Repeat all (default), repeat this song, or no repeat (stops at the end) |
+
+Click the buttons or press the keys; the keyboard's own media keys work too.
 
 **Opening song:** Settings > Audio > Opening song picks the song that always
 plays first when the game opens: **Ready 4 War** by default, **NONE** for the
@@ -86,7 +101,7 @@ used once before any repeats.
 **Settings > Controls** lists every action and its key. Select one (or click
 it) and press Enter, then press the new key. If that key was already in use, the
 two swap. **Esc** cancels; **Restore default keys** puts everything back.
-Esc, F5 to F8 and F11 cannot be assigned. The defaults are A/D move, Space
+Esc and F5 to F11 cannot be assigned. The defaults are A/D move, Space
 jump, W up, S duck, Left Shift sprint, P punch, K kick, Left Alt block,
 J push and I grab.
 

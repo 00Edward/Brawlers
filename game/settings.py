@@ -45,7 +45,9 @@ DEFAULTS = {
     "last_ip": "",
     "opening_track": "Ready 4 War.mp3",  # plays first when the game opens; "" for none
     "muted": False,
-    "fighter_color": "",  # "#RRGGBB" for your fighter, or "" for the usual black  # music file that always plays first when the game opens
+    "repeat": "all",  # all, one or off
+    "fighter_color": "",  # "#RRGGBB" for your fighter, or "" for the usual black
+    "fighter_color_2": "",  # the other fighter (Dojo dummy, player 2), or "" for white  # music file that always plays first when the game opens
     "practice_scene": "scene_1",  # dialogue played before Practice; "" for none
     "keys": DEFAULT_KEYS,
 }
@@ -80,11 +82,14 @@ def load(path=C.SETTINGS_FILE):
             data[key] = saved[key]
     if isinstance(saved.get("practice_scene"), str):
         data["practice_scene"] = saved["practice_scene"][:64]
-    if isinstance(saved.get("fighter_color"), str):
-        from . import colors
-        data["fighter_color"] = colors.clean(saved["fighter_color"])
+    from . import colors
+    for key in ("fighter_color", "fighter_color_2"):
+        if isinstance(saved.get(key), str):
+            data[key] = colors.clean(saved[key])
     if isinstance(saved.get("opening_track"), str):
         data["opening_track"] = os.path.basename(saved["opening_track"])[:200]
+    if saved.get("repeat") in ("all", "one", "off"):
+        data["repeat"] = saved["repeat"]
     if isinstance(saved.get("last_ip"), str):
         data["last_ip"] = saved["last_ip"][:64]
     keys = saved.get("keys")

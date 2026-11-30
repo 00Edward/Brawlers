@@ -13,7 +13,7 @@ CREAM = (250, 240, 220)
 DIM = (176, 160, 190)
 # Keys the game keeps for itself: menus, music and full screen.
 RESERVED_KEYS = (pygame.K_ESCAPE, pygame.K_F5, pygame.K_F6, pygame.K_F7, pygame.K_F8,
-                 pygame.K_F11)
+                 pygame.K_F9, pygame.K_F10, pygame.K_F11)
 
 def backdrop(surface):
     surface.fill((44, 30, 62))
@@ -77,6 +77,17 @@ def _icon(surface, kind, rect, color):
             arc = pygame.Rect(0, 0, 10, 10)
             arc.center = (x + 6, y)
             pygame.draw.arc(surface, color, arc, -1.0, 1.0, 2)
+    elif kind == "shuffle":  # two crossing arrows
+        pygame.draw.line(surface, color, (x, y - 3), (x + 9, y + 3), 2)
+        pygame.draw.line(surface, color, (x, y + 3), (x + 9, y - 3), 2)
+        for tip_y in (y - 3, y + 3):
+            pygame.draw.polygon(surface, color, ((x + 12, tip_y), (x + 8, tip_y - 3), (x + 8, tip_y + 3)))
+    elif kind.startswith("repeat"):  # a loop; "1" inside for one song; dim when off
+        shade = color if kind != "repeat_off" else (110, 96, 120)
+        pygame.draw.rect(surface, shade, (x, y - 4, 12, 8), 2, border_radius=3)
+        pygame.draw.polygon(surface, shade, ((x + 9, y - 7), (x + 12, y - 4), (x + 9, y - 1)))
+        if kind == "repeat_one":
+            pygame.draw.line(surface, shade, (x + 6, y - 2), (x + 6, y + 2), 2)
     else:  # two triangles and a bar, mirrored for previous
         def at(px):
             return x + (px if kind == "next" else 11 - px)
@@ -86,7 +97,8 @@ def _icon(surface, kind, rect, color):
         pygame.draw.line(surface, color, (at(10), y - 4), (at(10), y + 4), 2)
 
 
-MUSIC_BUTTONS = (("mute", "F6"), ("previous", "F7"), ("next", "F8"))
+MUSIC_BUTTONS = (("mute", "F6"), ("previous", "F7"), ("next", "F8"), ("shuffle", "F9"),
+                 ("repeat", "F10"))
 
 
 def draw_music_bar(surface, app):
@@ -101,6 +113,8 @@ def draw_music_bar(surface, app):
     rects = {}
     for action, key in MUSIC_BUTTONS:
         kind = ("volume" if app.audio.muted else "mute") if action == "mute" else action
+        if action == "repeat":
+            kind = "repeat_" + app.options.get("repeat", "all")
         rect = pygame.Rect(x, y, 20, 14)
         pygame.draw.rect(surface, (30, 16, 32), rect, border_radius=3)
         _icon(surface, kind, rect, GOLD)
@@ -124,12 +138,12 @@ class Item:
 
 class ItemList:
     """A vertical menu driven by keyboard or mouse. With wheel=True and more
-    choices than fit, it becomes a slot wheel: the chosen line sits in the
-    middle at full size, and the lines around it shrink and fade the further
-    away they are, rolling up as you move down the list."""
+    choices than fit, it becomes a waterfall: the chosen line sits at the top at
+    full size, the lines below it get smaller the further down they are, and
+    the lines above simply go out of sight as you move down the list."""
 
-    WHEEL_AFTER = 6  # more choices than this make a wheel
-    REACH = 3        # lines shown above and below the chosen one
+    WHEEL_AFTER = 6  # more choices than this make a waterfall
+    DEPTH = 180      # how far down the screen the waterfall runs
 
     def __init__(self, app, items, top, spacing=30, size=28, width=380, center=C.WIDTH // 2,
                  wheel=False):
@@ -147,16 +161,21 @@ class ItemList:
 
     @property
     def middle(self):
-        return self.top + self.spacing * 2.5
+        """Where the chosen line sits: the top of the list."""
+        return self.top
 
     def place(self, i):
-        """(centre y, scale, opacity) of line i on the wheel."""
+        """(centre y, scale, opacity) of line i on the waterfall."""
         offset = i - self.scroll
-        distance = abs(offset)
-        scale = max(0.45, 1 - 0.17 * distance)
-        y = self.middle + offset * self.spacing * (1 - 0.06 * min(distance, self.REACH))
-        alpha = max(0, min(255, round(255 * (1 - 0.3 * distance))))
-        return y, scale, alpha
+        if offset < 0:  # above the chosen line: slides up and out of sight
+            return self.top + offset * self.spacing, 1.0, 255
+        scale = max(0.5, 1 - 0.1 * offset)
+        # Each line is a little shorter than the one above, down to half height.
+        if offset <= 5:
+            drop = offset - 0.05 * offset * offset
+        else:
+            drop = 3.75 + 0.5 * (offset - 5)
+        return self.top + self.spacing * drop, scale, 255
 
     def rect(self, i):
         if self.spinning:
@@ -169,7 +188,10 @@ class ItemList:
                            self.width, self.spacing)
 
     def visible(self, i):
-        return not self.spinning or abs(i - self.scroll) <= self.REACH + 0.4
+        if not self.spinning:
+            return True
+        offset = i - self.scroll
+        return offset > -0.45 and self.place(i)[0] < self.top + self.DEPTH
 
     def move(self, step):
         self.index = (self.index + step) % len(self.items)
@@ -469,13 +491,21 @@ def draw_home(surface, app, frame, items, caption, hint=None, reel=None):
     if not getattr(app, "menu_fighters", None):
         app.menu_fighters = [ShadowBoxer(pygame.Rect(40, 140, 130, 170), 1, seed=1),
                              ShadowBoxer(pygame.Rect(470, 140, 130, 170), -1, seed=2)]
-    mine = colors.parse(app.options.get("fighter_color", "")) or sprites.COLORS[0]
-    for boxer, color in zip(app.menu_fighters, (mine, sprites.COLORS[1])):
+    app.color_wheels = {}
+    mouse = app.to_canvas(pygame.mouse.get_pos()) if pygame.mouse.get_focused() else (-1, -1)
+    for player, boxer in enumerate(app.menu_fighters):
         pygame.draw.rect(surface, (168, 108, 120), boxer.box, border_radius=8)
         if boxer.drawn != app.frame_count:  # one step per frame, whichever page draws
             boxer.drawn = app.frame_count
             boxer.update()
-        boxer.draw(surface, app.sprites, color)
+        boxer.draw(surface, app.sprites, fighter_color(app, player))
+        # The colour-wheel button sits in the corner nearest the middle of the screen.
+        corner = (boxer.box.right - 14, boxer.box.top + 14) if player == 0 else \
+            (boxer.box.left + 14, boxer.box.top + 14)
+        button = pygame.Rect(0, 0, 24, 24)
+        button.center = corner
+        app.color_wheels[player] = button
+        _color_wheel(surface, corner, 8, button.collidepoint(mouse))
     text.draw(surface, "MONO BRAWL", (C.WIDTH // 2, 70), 84, GOLD)
     text.draw(surface, caption, (C.WIDTH // 2, 124), 22, CREAM)
     layer = pygame.Surface((C.WIDTH, C.HEIGHT), pygame.SRCALPHA)
@@ -516,7 +546,7 @@ class MainMenu(Scene):
             Item("STUDIO  >", lambda: app.go(studio.StudioMenu(app))),
             Item("SETTINGS  >", lambda: app.go(SettingsScreen(app))),
             Item("UPDATE", lambda: app.go(UpdateScreen(app))),
-            Item("QUIT", app.quit),
+            Item("QUIT", app.quit_with_a_punch),
         ])
         self.frame = 0
 
@@ -659,19 +689,6 @@ class MenuPage(HomePage):
 
     def exit(self):
         self._exit()
-
-
-class StageSelect(HomePage):
-    """DOJO: pick the stage."""
-
-    def __init__(self, app, chosen):
-        self.chosen = chosen
-        items = [Item(level["name"], lambda i=i: self.chosen(i)) for i, level in enumerate(LEVELS)]
-        super().__init__(app, "MAIN MENU  >  DOJO", items, depth=1,
-                         hint="Pick a stage. The background is a random photo every fight.")
-
-    def exit(self):
-        self.app.go(MainMenu(self.app))
 
 
 class UpdateScreen(HomePage):
@@ -883,6 +900,7 @@ class SettingsScreen(HomePage):
     down below them; with a category given, that category on its own page."""
 
     CATEGORIES = ("DISPLAY", "AUDIO", "MATCH RULES")
+    DROP_DOWN_MAX = 4  # up to this many settings drop down; more get their own page
     HINTS = {"DISPLAY": "F11 also switches full screen.",
              "AUDIO": "The music buttons and their keys are at the top left.",
              "MATCH RULES": "Changes apply from the next match."}
@@ -895,10 +913,18 @@ class SettingsScreen(HomePage):
         self.controls = ControlsSection(app)
         self.colour = ColorSection(app)
         if category is None:
-            items = [expander(name, lambda name=name: self.section_items(name))
-                     for name in self.CATEGORIES]
-            items.append(expander("CONTROLS", self.controls.items))
-            items.append(expander("FIGHTER COLOUR", self.colour.items))
+            # A short category drops its settings down in place; a long one
+            # keeps a page of its own.
+            items = []
+            for name in self.CATEGORIES:
+                if len(self.section_items(name)) <= self.DROP_DOWN_MAX:
+                    items.append(expander(name, lambda name=name: self.section_items(name)))
+                else:
+                    items.append(Item(f"{name}  >", lambda name=name: self.show(
+                        SettingsScreen(app, self.show, leave, name))))
+            items.append(Item("CONTROLS  >", lambda: self.show(ControlsScreen(app, self.show, leave))))
+            items.append(Item("FIGHTER COLOUR  >", lambda: self.show(ColorPage(
+                app, 0, back=lambda: self.show(SettingsScreen(app, self.show, leave))))))
             caption, depth = "MAIN MENU  >  SETTINGS", 1
         else:
             items = self.section_items(category)
@@ -1085,6 +1111,266 @@ class ColorScreen(HomePage):
 
     def exit(self):
         self.show(SettingsScreen(self.app, self.show, self.leave))
+
+
+COLOR_KEYS = ("fighter_color", "fighter_color_2")  # the left and right fighter
+
+
+def fighter_color(app, player):
+    """The colour chosen for fighter 1 (you) or 2, or the usual one."""
+    return colors.parse(app.options.get(COLOR_KEYS[player], "")) or sprites.COLORS[player]
+
+
+def _color_wheel(surface, center, radius, hover):
+    """The small colour-wheel button in a fighter box's inner top corner."""
+    import math
+    pygame.draw.circle(surface, (30, 16, 32), center, radius + 3)
+    for step in range(24):
+        a1, a2 = math.tau * step / 24, math.tau * (step + 1) / 24
+        hue = pygame.Color(0)
+        hue.hsva = (step * 15, 90, 100, 100)
+        pygame.draw.polygon(surface, hue, (center,
+                                           (center[0] + math.cos(a1) * radius, center[1] + math.sin(a1) * radius),
+                                           (center[0] + math.cos(a2) * radius, center[1] + math.sin(a2) * radius)))
+    pygame.draw.circle(surface, (250, 250, 250), center, radius // 3)
+    pygame.draw.circle(surface, GOLD if hover else (30, 16, 32), center, radius + 2, 2)
+
+
+class StageSelect(Scene):
+    """DOJO: choose a stage from its picture."""
+
+    def __init__(self, app, chosen):
+        super().__init__(app)
+        self.chosen = chosen
+        self.index = 0
+        # The layouts over a sample photo; each fight gets a random one.
+        photos = backdrops.names()
+        count, gap = len(LEVELS), 24
+        width = min(256, (C.WIDTH - 64 - gap * (count - 1)) // count)
+        height = width * 9 // 16
+        left = (C.WIDTH - (width * count + gap * (count - 1))) // 2
+        self.previews = [pygame.transform.smoothscale(
+            render.build_stage(i, photos[i * 7 % len(photos)] if photos else None),
+            (width, height)) for i in range(count)]
+        self.random_note = bool(photos)
+        self.rects = [pygame.Rect(left + i * (width + gap), 108, width, height)
+                      for i in range(count)]
+
+    def handle(self, event):
+        if event.type == pygame.KEYDOWN:
+            if event.key == pygame.K_ESCAPE:
+                self.app.go(MainMenu(self.app))
+            elif event.key in (pygame.K_LEFT, pygame.K_a, pygame.K_RIGHT, pygame.K_d):
+                step = -1 if event.key in (pygame.K_LEFT, pygame.K_a) else 1
+                self.index = (self.index + step) % len(LEVELS)
+                self.app.audio.sfx("menu")
+            elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
+                self.chosen(self.index)
+        elif event.type in (pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN):
+            pos = self.app.to_canvas(event.pos)
+            for i, rect in enumerate(self.rects):
+                if rect.collidepoint(pos):
+                    self.index = i
+                    if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                        self.chosen(i)
+
+    def draw(self, surface):
+        backdrop(surface)
+        text.draw(surface, "CHOOSE A STAGE", (C.WIDTH // 2, 54), 52, GOLD)
+        for i, (preview, rect) in enumerate(zip(self.previews, self.rects)):
+            pygame.draw.rect(surface, GOLD if i == self.index else (90, 70, 100), rect.inflate(10, 10))
+            surface.blit(preview, rect)
+            text.draw(surface, LEVELS[i]["name"], (rect.centerx, rect.bottom + 24), 30,
+                      GOLD if i == self.index else CREAM)
+        if self.random_note:
+            text.draw(surface, "The background is a random photo every fight",
+                      (C.WIDTH // 2, 300), 20, DIM)
+        text.draw(surface, "Left/Right to choose, Enter to fight, Esc to go back",
+                  (C.WIDTH // 2, C.HEIGHT - 20), 20, DIM)
+
+
+class ColorPage(Scene):
+    """A fighter's colour: pick it on the colour square and hue strip, or type
+    it on one line as a hex code (#FF8800) or as red, green, blue (255,136,0)."""
+
+    SQUARE = pygame.Rect(286, 74, 150, 150)  # saturation across, brightness down
+    STRIP = pygame.Rect(448, 74, 20, 150)    # hue
+    LINE = pygame.Rect(286, 240, 304, 26)    # the typed colour
+    RESET = pygame.Rect(286, 280, 148, 26)
+    BACK = pygame.Rect(442, 280, 148, 26)
+
+    def __init__(self, app, player=0, back=None):
+        super().__init__(app)
+        self.player = player
+        self.key = COLOR_KEYS[player]
+        self.go_back = back or (lambda: app.go(MainMenu(app)))
+        self.frame = 0
+        self.dragging = None
+        self.typing = None  # the text being typed on the colour line
+        self.hsv = self.hsv_of(fighter_color(app, player))
+        self.square_hue = None
+        self.square = None
+
+    @staticmethod
+    def hsv_of(rgb):
+        color = pygame.Color(*rgb)
+        h, s, v, _ = color.hsva
+        return [h, s, v]
+
+    @property
+    def rgb(self):
+        return fighter_color(self.app, self.player)
+
+    def set_rgb(self, rgb, save=True):
+        self.app.options[self.key] = colors.to_hex(tuple(max(0, min(255, int(c))) for c in rgb))
+        if save:
+            settings.save(self.app.options)
+
+    def set_hsv(self, save=False):
+        color = pygame.Color(0)
+        color.hsva = (self.hsv[0] % 360, self.hsv[1], self.hsv[2], 100)
+        self.set_rgb((color.r, color.g, color.b), save)
+
+    @staticmethod
+    def read_line(typed):
+        """(r, g, b) from "#FF8800", "FF8800" or "255, 136, 0"; else None."""
+        rgb = colors.parse(typed)
+        if rgb:
+            return rgb
+        import re
+        numbers = re.findall(r"\d+", typed)
+        if len(numbers) == 3 and all(int(n) <= 255 for n in numbers):
+            return tuple(int(n) for n in numbers)
+        return None
+
+    def pick(self, pos):
+        x, y = pos
+        if self.dragging == "square":
+            box = self.SQUARE
+            self.hsv[1] = max(0.0, min(100.0, (x - box.left) / (box.w - 1) * 100))
+            self.hsv[2] = max(0.0, min(100.0, 100 - (y - box.top) / (box.h - 1) * 100))
+        elif self.dragging == "strip":
+            box = self.STRIP
+            self.hsv[0] = max(0.0, min(359.0, (y - box.top) / (box.h - 1) * 359))
+        self.set_hsv()
+
+    def reset(self):
+        self.app.options[self.key] = ""
+        settings.save(self.app.options)
+        self.hsv = self.hsv_of(self.rgb)
+
+    def handle(self, event):
+        if self.typing is not None:
+            if event.type == pygame.KEYDOWN:
+                if event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                    rgb = self.read_line(self.typing)
+                    if rgb:
+                        self.set_rgb(rgb)
+                        self.hsv = self.hsv_of(rgb)
+                    else:
+                        self.app.toast("Type a hex code like #FF8800, or 255,136,0")
+                    self.typing = None
+                elif event.key == pygame.K_ESCAPE:
+                    self.typing = None
+                elif event.key == pygame.K_BACKSPACE:
+                    self.typing = self.typing[:-1]
+                elif event.unicode and event.unicode in "0123456789abcdefABCDEF#, " \
+                        and len(self.typing) < 15:
+                    self.typing += event.unicode
+            return
+        if event.type == pygame.KEYDOWN:
+            if event.key == pygame.K_ESCAPE:
+                self.go_back()
+            elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                self.typing = ""
+            elif event.key in (pygame.K_LEFT, pygame.K_RIGHT):  # nudge the hue
+                self.hsv[0] = (self.hsv[0] + (-6 if event.key == pygame.K_LEFT else 6)) % 360
+                self.set_hsv(save=True)
+            return
+        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            pos = self.app.to_canvas(event.pos)
+            if self.SQUARE.collidepoint(pos):
+                self.dragging = "square"
+                self.pick(pos)
+            elif self.STRIP.collidepoint(pos):
+                self.dragging = "strip"
+                self.pick(pos)
+            elif self.LINE.collidepoint(pos):
+                self.typing = ""
+            elif self.RESET.collidepoint(pos):
+                self.reset()
+            elif self.BACK.collidepoint(pos):
+                self.go_back()
+        elif event.type == pygame.MOUSEMOTION and self.dragging:
+            self.pick(self.app.to_canvas(event.pos))
+        elif event.type == pygame.MOUSEBUTTONUP and event.button == 1 and self.dragging:
+            self.dragging = None
+            settings.save(self.app.options)
+
+    def update(self):
+        self.frame += 1
+
+    def square_for(self, hue):
+        """The saturation/brightness square for one hue (made when it changes)."""
+        if self.square_hue != round(hue) or self.square is None:
+            small = pygame.Surface((50, 50))
+            color = pygame.Color(0)
+            for y in range(50):
+                for x in range(50):
+                    color.hsva = (round(hue) % 360, x * 2, 100 - y * 2, 100)
+                    small.set_at((x, y), color)
+            self.square = pygame.transform.smoothscale(small, self.SQUARE.size)
+            self.square_hue = round(hue)
+        return self.square
+
+    def draw(self, surface):
+        backdrop(surface)
+        whose = "FIGHTER 1 (YOU)" if self.player == 0 else "FIGHTER 2"
+        text.draw(surface, f"{whose}  COLOUR", (C.WIDTH // 2, 38), 34, GOLD)
+        # The fighter, large, on the box colour so any colour shows up.
+        panel = pygame.Rect(40, 74, 220, 232)
+        pygame.draw.rect(surface, (168, 108, 120), panel, border_radius=10)
+        layer = pygame.Surface((180, 140), pygame.SRCALPHA)
+        facing = 1 if self.player == 0 else -1
+        self.app.sprites.draw(layer, self.player, "idle", facing, self.frame // 12 % 4, 90, 127,
+                              color=self.rgb)
+        surface.blit(pygame.transform.scale(layer, (252, 196)), (panel.x - 16, panel.y + 30))
+        # The picker
+        h, s, v = self.hsv
+        surface.blit(self.square_for(h), self.SQUARE)
+        pygame.draw.rect(surface, (30, 16, 32), self.SQUARE, 2)
+        strip = self.STRIP
+        for y in range(strip.h):
+            hue = pygame.Color(0)
+            hue.hsva = (y * 359 / (strip.h - 1), 100, 100, 100)
+            surface.fill(hue, (strip.x, strip.y + y, strip.w, 1))
+        pygame.draw.rect(surface, (30, 16, 32), strip, 2)
+        mark = (round(self.SQUARE.left + s / 100 * (self.SQUARE.w - 1)),
+                round(self.SQUARE.top + (100 - v) / 100 * (self.SQUARE.h - 1)))
+        pygame.draw.circle(surface, (255, 255, 255), mark, 5, 2)
+        pygame.draw.circle(surface, (0, 0, 0), mark, 7, 1)
+        level = round(strip.top + h / 359 * (strip.h - 1))
+        pygame.draw.rect(surface, (255, 255, 255), (strip.x - 3, level - 2, strip.w + 6, 5), 2)
+        # The swatch, then one line for hex or red, green, blue.
+        pygame.draw.rect(surface, (30, 16, 32), (480, 74, 110, 150), border_radius=6)
+        pygame.draw.rect(surface, self.rgb, (486, 80, 98, 98), border_radius=4)
+        text.draw(surface, colors.to_hex(self.rgb), (535, 194), 20)
+        text.draw(surface, "{},{},{}".format(*self.rgb), (535, 212), 16, DIM)
+        line = self.LINE
+        pygame.draw.rect(surface, (30, 16, 32), line, border_radius=6)
+        if self.typing is not None:
+            pygame.draw.rect(surface, GOLD, line, 2, border_radius=6)
+            words = "Hex or R,G,B:  " + self.typing + "_"
+        else:
+            words = f"Hex or R,G,B:  {colors.to_hex(self.rgb)}   (click to type)"
+        text.draw(surface, words, (line.x + 10, line.centery), 20,
+                  GOLD if self.typing is not None else CREAM, anchor="midleft")
+        for rect, label in ((self.RESET, "USUAL COLOUR"), (self.BACK, "BACK")):
+            pygame.draw.rect(surface, (66, 46, 88), rect, border_radius=6)
+            text.draw(surface, label, rect.center, 20)
+        hint = "Type, then Enter. Esc cancels." if self.typing is not None else \
+            "Click or drag on the square and the strip. Left/Right shift the hue. Esc goes back."
+        text.draw(surface, hint, (C.WIDTH // 2, C.HEIGHT - 12), 18, DIM)
 
 
 class Notice(Scene):

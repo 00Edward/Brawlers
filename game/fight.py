@@ -196,6 +196,7 @@ class LocalFight(FightScene):
     def __init__(self, app, level):
         match = sim.Match(level, app.options["rounds_to_win"], app.options["round_seconds"])
         match.colors[0] = app.options["fighter_color"]
+        match.colors[1] = app.options.get("fighter_color_2", "")
         super().__init__(app, match)
 
     def rematch(self):
@@ -223,6 +224,7 @@ class PracticeFight(LocalFight):
     def __init__(self, app, level, backdrop=None):
         match = sim.Match(level, practice=True, backdrop=backdrop)
         match.colors[0] = app.options["fighter_color"]
+        match.colors[1] = app.options.get("fighter_color_2", "")
         FightScene.__init__(self, app, match, reveal=backdrop is not None)
 
     def tick(self):

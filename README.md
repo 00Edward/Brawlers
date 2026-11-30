@@ -125,11 +125,14 @@ All keys can be changed in **Settings > Controls**.
 | Full screen on/off | F11 |
 | Mute / unmute music (remembered) | F6, or the mute button at the top left |
 | Previous / next music track | F7 / F8 (F5 also skips), or the buttons at the top left |
+| Reshuffle the music / repeat all, one, off | F9 / F10, or the buttons at the top left |
 | Quit immediately | Ctrl + Shift + Q |
 
 Menus work with the arrow keys or W/S plus Enter, or with the mouse (the wheel
-turns long lists). Every menu page opens on the main menu screen: going deeper
-spins the choices in like a slot machine, and going back slides them left.
+turns long lists). Menu pages open on the main menu screen: going deeper spins
+the choices in like a slot machine, and going back slides them left. Short
+settings drop down in place; long lists run like a waterfall, the chosen line at
+the top. The small colour wheel in each fighter box opens that fighter's colour.
 
 The full move list, with damage numbers, is in
 [docs/HOW_TO_PLAY.md](docs/HOW_TO_PLAY.md).

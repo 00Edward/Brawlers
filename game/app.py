@@ -37,6 +37,8 @@ class App:
         self.frame_count = 0      # frames drawn so far (menu animations use it)
         self.menu_snapshot = None  # the last menu page's choices, for the reel
         self.music_buttons = {}    # where the clickable music buttons are
+        self.quit_at = 0           # the frame the QUIT punch finishes on
+        self.color_wheels = {}     # the fighter boxes' colour buttons (main menu screens)
         self.tapped = set()  # keys that went down this frame
         self.message = ("", 0)
         self.running = True
@@ -72,6 +74,11 @@ class App:
     def quit(self):
         self.running = False
 
+    def quit_with_a_punch(self):
+        """The QUIT button: a heavy punch, then the game closes once it lands."""
+        self.audio.sfx("quit_punch")
+        self.quit_at = self.frame_count + 30  # half a second to hear it
+
     def toast(self, message):
         self.message = (message, C.FPS * 4)
 
@@ -95,11 +102,19 @@ class App:
             # Pick up files the player copied into the music folder meanwhile.
             self.audio.rescan()
             self.audio.apply()
+        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1 and self.color_wheels:
+            pos = self.to_canvas(event.pos)
+            for player, rect in self.color_wheels.items():
+                if rect.collidepoint(pos):
+                    self.audio.sfx("menu")
+                    self.go(menus.ColorPage(self, player))
+                    return
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1 and self.music_buttons:
             pos = self.to_canvas(event.pos)
             for action, rect in self.music_buttons.items():
                 if rect.collidepoint(pos):
-                    key = {"mute": pygame.K_F6, "previous": pygame.K_F7, "next": pygame.K_F8}[action]
+                    key = {"mute": pygame.K_F6, "previous": pygame.K_F7, "next": pygame.K_F8,
+                           "shuffle": pygame.K_F9, "repeat": pygame.K_F10}[action]
                     self.music_key(key)
                     return
         if event.type == pygame.KEYDOWN:
@@ -125,11 +140,13 @@ class App:
         pygame.K_F6: "mute", AUDIO_MUTE: "mute", AUDIO_PLAY: "mute",
         pygame.K_F7: "previous", AUDIO_PREV: "previous",
         pygame.K_F5: "next", pygame.K_F8: "next", AUDIO_NEXT: "next",
+        pygame.K_F9: "shuffle", pygame.K_F10: "repeat",
     }
 
     def music_key(self, key):
-        """F6 mute/unmute, F7 previous track, F8 (or F5) next track, plus the
-        keyboard's own media keys. True if the key was one of them."""
+        """F6 mute/unmute, F7 previous, F8 (or F5) next, F9 reshuffle, F10
+        repeat all/one/off, plus the keyboard's own media keys. True if the key
+        was one of them."""
         action = self.MUSIC_KEYS.get(key)
         if not action:
             return False
@@ -138,6 +155,14 @@ class App:
         sound = self.audio
         if action == "mute":
             self.toast("Music muted" if sound.toggle_mute() else "Music on")
+            return True
+        if action == "repeat":
+            mode = sound.cycle_repeat()
+            self.toast({"all": "Repeat all", "one": "Repeat this song", "off": "Repeat off"}[mode])
+            return True
+        if action == "shuffle":
+            count = sound.reshuffle()
+            self.toast(f"Reshuffled {count} songs" if count else "No music added yet")
             return True
         sound.rescan()
         if not sound.tracks:
@@ -156,6 +181,9 @@ class App:
         for event in pygame.event.get():
             self.handle(event)
         self.scene.update()
+        if self.quit_at and self.frame_count >= self.quit_at:
+            self.quit()
+        self.color_wheels = {}  # the main menu screens put them back as they draw
         self.scene.draw(self.canvas)
         if getattr(self.scene, "music_bar", True):
             menus.draw_music_bar(self.canvas, self)

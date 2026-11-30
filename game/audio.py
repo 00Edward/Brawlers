@@ -52,7 +52,10 @@ class Audio:
         self.folder = folder
         self.tracks = []
         self.current = None     # file name of the track that is playing
-        self.history = []       # tracks played before this one, for Previous
+        self.rng = random.Random()
+        self.queue, self.position = [], 0  # the play order, and where we are in it
+        self.queue_shuffled = False
+        self.finished = False   # the queue ran out with repeat off
         self.muted = bool(options.get("muted"))  # music silenced (the track keeps going)
         self.duck = 1.0         # share of the music volume (dialogue scenes lower it)
         self.sounds = {}
@@ -64,14 +67,11 @@ class Audio:
             pygame.mixer.music.set_endevent(TRACK_END)
             self._make_sounds()
         self.rescan()
-        # The chosen opening track always starts the game, shuffle or not.
-        opening = options.get("opening_track")
-        if opening in self.tracks and options["music_on"]:
-            self.play(opening)
+        # The queue starts with the opening song, shuffled or not.
+        self.build_queue(keep_current=False)
+        if self.queue and options["music_on"]:
+            self.play_at(0)
         self.apply()
-
-    def rescan(self):
-        self.tracks = list_tracks(self.folder)
 
     def apply(self):
         """Bring playback in line with the settings."""
@@ -80,10 +80,15 @@ class Audio:
         self.music_volume()
         for sound in self.sounds.values():
             sound.set_volume(self.options["sfx_volume"] / 10)
+        if self.queue_shuffled != bool(self.options["shuffle"]):
+            self.build_queue(keep_current=True)  # shuffle switched on or off
         if not self.options["music_on"]:
             self.stop()
-        elif self.current is None:
-            self.next()
+        elif self.current is None and not self.finished:
+            if not self.queue:
+                self.build_queue(keep_current=False)
+            if self.queue:
+                self.play_at(self.position)
 
     def music_volume(self, duck=None):
         """Set the music's loudness from the settings, the mute button and
@@ -107,7 +112,7 @@ class Audio:
             pygame.mixer.music.stop()
         self.current = None
 
-    def play(self, name, remember=True):
+    def play(self, name):
         if not self.ok or not self.options["music_on"]:
             return False
         try:
@@ -117,44 +122,100 @@ class Audio:
             logging.warning("Could not play %s", name, exc_info=True)
             self.current = None
             return False
-        if remember and self.current and self.current != name:
-            self.history = (self.history + [self.current])[-50:]
         self.current = name
         return True
 
-    def next(self, step=1):
-        """Play the next (or with step=-1 the previous) track, skipping any
-        file that will not play."""
-        if not self.tracks:
-            self.stop()
+    # ------------------------------------------------------------ the queue
+    # Music plays from a queue made once, like a streaming playlist: next and
+    # previous walk along it, so going back and forward returns to the same
+    # songs. Reshuffle makes a new order (the current song stays playing).
+    REPEATS = ("all", "one", "off")
+
+    def build_queue(self, keep_current=True):
+        tracks = list(self.tracks)
+        if self.options["shuffle"]:
+            self.rng.shuffle(tracks)
+        first = self.current if keep_current and self.current in tracks else \
+            self.options.get("opening_track")
+        if first in tracks:  # the song playing (or the opening song) leads
+            tracks.remove(first)
+            tracks.insert(0, first)
+        self.queue = tracks
+        self.position = 0
+        self.queue_shuffled = bool(self.options["shuffle"])
+
+    def rescan(self):
+        """Pick up added or removed files without losing the queue's order."""
+        self.tracks = list_tracks(self.folder)
+        if not hasattr(self, "queue"):
             return
-        if self.options["shuffle"] and len(self.tracks) > 1:
-            order = [t for t in self.tracks if t != self.current]
-            random.shuffle(order)
-        else:
-            if self.current in self.tracks:
-                start = self.tracks.index(self.current) + step
-            else:
-                start = 0
-            order = [self.tracks[(start + i * step) % len(self.tracks)]
-                     for i in range(len(self.tracks))]
-        for name in order:
-            if self.play(name):
-                return
+        playing = self.queue[self.position] if self.position < len(self.queue) else None
+        self.queue = [t for t in self.queue if t in self.tracks]
+        for name in self.tracks:
+            if name not in self.queue:
+                spot = len(self.queue)
+                if self.options["shuffle"] and self.queue:
+                    spot = self.rng.randrange(self.position + 1, len(self.queue) + 1) \
+                        if self.position + 1 <= len(self.queue) else len(self.queue)
+                self.queue.insert(spot, name)
+        self.position = self.queue.index(playing) if playing in self.queue else \
+            min(self.position, max(0, len(self.queue) - 1))
+
+    def play_at(self, position):
+        """Play the queue from this place, skipping any file that will not play."""
+        for step in range(len(self.queue)):
+            spot = (position + step) % len(self.queue)
+            if self.play(self.queue[spot]):
+                self.position = spot
+                self.finished = False
+                return True
         self.current = None
+        return False
+
+    def next(self, step=1):
+        """The next song in the queue (with step=-1, the one before)."""
+        if not self.queue:
+            self.rescan()
+            self.build_queue()
+            if not self.queue:
+                self.stop()
+                return
+        self.play_at((self.position + step) % len(self.queue))
 
     def previous(self):
-        """Go back to the track played before this one (even when shuffled)."""
-        while self.history:
-            name = self.history.pop()
-            if name in self.tracks and self.play(name, remember=False):
-                return
-        self.next(-1)
+        """Back one song; a few seconds into a song, back to its start first."""
+        if self.current and self.ok and pygame.mixer.music.get_pos() > 3000:
+            self.play_at(self.position)
+        else:
+            self.next(-1)
+
+    def reshuffle(self):
+        """A new shuffled order; the song playing now stays playing."""
+        self.options["shuffle"] = True
+        settings.save(self.options)
+        self.rescan()
+        self.build_queue(keep_current=True)
+        return len(self.queue)
+
+    def cycle_repeat(self):
+        """Repeat all -> repeat one -> no repeat."""
+        current = self.options.get("repeat", "all")
+        index = self.REPEATS.index(current) if current in self.REPEATS else 0
+        self.options["repeat"] = self.REPEATS[(index + 1) % len(self.REPEATS)]
+        settings.save(self.options)
+        return self.options["repeat"]
 
     def handle(self, event):
-        if event.type == TRACK_END and self.current is not None \
-                and not pygame.mixer.music.get_busy():
+        if event.type != TRACK_END or self.current is None or pygame.mixer.music.get_busy():
+            return
+        repeat = self.options.get("repeat", "all")
+        if repeat == "one":
+            self.play_at(self.position)
+        elif self.position + 1 < len(self.queue) or repeat == "all":
             self.next()
+        else:  # the end of the queue, and no repeat: stop
+            self.stop()
+            self.finished = True
 
     # ------------------------------------------------------------ effects
     def _make_sounds(self):
@@ -215,6 +276,8 @@ class Audio:
                 "gravity_punch": make(0.6, 900, 40, 0.25, 0.4),
                 "gravity_kick": make(0.7, 800, 30, 0.25, 0.4),
                 "smash": make(0.42, 110, 30, 0.45, 0.6),
+                # QUIT: a crunching body blow, the loudest sound in the game
+                "quit_punch": make(0.5, 150, 28, 0.65, 0.95),
                 "splash": make(0.5, 160, 60, 0.95, 0.35),
                 "ring_out": make(0.4, 520, 220, 0.1, 0.2),
                 "hit": make(0.18, 180, 50, 0.55, 0.45),

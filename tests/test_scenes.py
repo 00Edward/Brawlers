@@ -433,7 +433,8 @@ class AudioSettingsTests(Base):
         from game import fight
         self.app.go(menus.MainMenu(self.app))
         self.app.frame()
-        self.assertEqual(set(self.app.music_buttons), {"mute", "previous", "next"})
+        self.assertEqual(set(self.app.music_buttons),
+                         {"mute", "previous", "next", "shuffle", "repeat"})
         rect = self.app.music_buttons["mute"]
         view = self.app.viewport()
         at = (view.x + rect.centerx * view.w / C.WIDTH, view.y + rect.centery * view.h / C.HEIGHT)
@@ -465,12 +466,15 @@ class AudioSettingsTests(Base):
         for _ in range(40):
             self.app.frame()
         self.assertAlmostEqual(wheel.scroll, 2, places=2)
-        middle, big, solid = wheel.place(2)
-        far, small, faint = wheel.place(5)
-        self.assertEqual((big, solid), (1, 255))
-        self.assertLess(small, big)
-        self.assertLess(faint, solid)
-        self.assertFalse(wheel.visible(9))  # too far round the wheel to show
+        top, big, solid = wheel.place(2)
+        lower, small, still_solid = wheel.place(5)
+        self.assertEqual((top, big, solid), (wheel.top, 1, 255))  # the chosen line on top
+        self.assertGreater(lower, top)
+        self.assertLess(small, big)                   # smaller further down...
+        self.assertEqual(still_solid, 255)            # ...but not faded
+        self.assertFalse(wheel.visible(0))            # the lines above are gone
+        self.assertFalse(wheel.visible(1))
+        self.assertFalse(wheel.visible(len(wheel.items) - 1))  # past the bottom
         short = menus.MainMenu(self.app).items
         self.assertFalse(short.spinning)  # six or fewer: a plain list
 
@@ -551,14 +555,21 @@ class MenuTests(Base):
         self.assertEqual([i.text() for i in settings_page.items.items],
                          ["DISPLAY  >", "AUDIO  >", "MATCH RULES  >", "CONTROLS  >",
                           "FIGHTER COLOUR  >", "BACK"])
-        settings_page.items.items[1].action()
-        self.assertEqual(settings_page.section(), "AUDIO")
+        # A short category drops down in place...
+        settings_page.items.items[2].action()  # MATCH RULES
+        self.assertEqual(settings_page.section(), "MATCH RULES")
         labels = [i.text() for i in settings_page.items.items]
-        self.assertEqual((labels[0], labels[1], labels[-1]), ("AUDIO  >", "Music:  ON", "BACK"))
+        self.assertEqual((labels[0], labels[-1]), ("MATCH RULES  >", "BACK"))
         self.assertNotIn("DISPLAY  >", labels)
         self.app.frame()
         self.key(pygame.K_ESCAPE)
         self.assertIsNone(settings_page.section())
+        # ...a long one (AUDIO) keeps its own page.
+        settings_page.items.items[1].action()
+        self.assertEqual(self.app.scene.category, "AUDIO")
+        self.app.frame()
+        self.key(pygame.K_ESCAPE)
+        self.assertIsNone(self.app.scene.category)
         self.key(pygame.K_ESCAPE)
         self.assertIsInstance(self.app.scene, menus.MainMenu)
 
@@ -787,6 +798,180 @@ class ColorTests(Base):
             for x in range(0, C.WIDTH, 2):
                 for y in (100, 135, 315, 330):
                     self.assertEqual(tuple(canvas.get_at((x, y)))[:3], (1, 2, 3))
+
+
+class QuitTests(Base):
+    def test_quit_lands_a_punch_then_closes(self):
+        played = []
+        self.app.audio.sfx = played.append
+        menu = menus.MainMenu(self.app)
+        self.app.go(menu)
+        quit_line = next(i for i in menu.items.items if i.text() == "QUIT")
+        quit_line.action()
+        self.assertIn("quit_punch", played)
+        self.assertTrue(self.app.running)  # not yet: let the punch be heard
+        for _ in range(31):
+            self.app.frame()
+        self.assertFalse(self.app.running)
+        self.assertIn("quit_punch", __import__("game.audio", fromlist=["_MADE"])._MADE[
+            next(iter(__import__("game.audio", fromlist=["_MADE"])._MADE))])
+
+
+class QueueTests(Base):
+    """The music queue: a fixed order, like a streaming playlist."""
+
+    def player(self, shuffle=True, count=6, opening=""):
+        from game import audio
+        folder = os.path.join(self.temp, f"music{count}{shuffle}")
+        os.makedirs(folder)
+        for n in range(count):
+            wav(os.path.join(folder, f"song{n}.wav"), 0.3)
+        options = settings.defaults()
+        options.update(shuffle=shuffle, opening_track=opening)
+        return audio.Audio(options, folder)
+
+    def test_previous_and_next_retrace_the_same_songs(self):
+        sound = self.player()
+        order = [sound.current]
+        for _ in range(4):
+            sound.next()
+            order.append(sound.current)
+        self.assertEqual(len(set(order)), 5)  # a shuffled queue, no repeats
+        back = []
+        for _ in range(4):
+            sound.previous()
+            back.append(sound.current)
+        self.assertEqual(back, order[-2::-1])
+        for song in order[1:]:
+            sound.next()
+            self.assertEqual(sound.current, song)
+
+    def test_reshuffle_keeps_the_song_playing(self):
+        sound = self.player()
+        playing = sound.current
+        before = list(sound.queue)
+        shuffles = []
+        for _ in range(5):
+            sound.reshuffle()
+            shuffles.append(list(sound.queue))
+            self.assertEqual((sound.current, sound.queue[0], sound.position), (playing, playing, 0))
+        self.assertTrue(any(q != before for q in shuffles))
+
+    def test_opening_song_leads_the_queue(self):
+        sound = self.player(opening="song4.wav")
+        self.assertEqual((sound.current, sound.queue[0]), ("song4.wav", "song4.wav"))
+
+    def song_ends(self, sound):
+        from game import audio
+        with mock.patch.object(pygame.mixer.music, "get_busy", lambda: False):
+            sound.handle(pygame.event.Event(audio.TRACK_END))
+
+    def test_repeat_all_one_and_off(self):
+        sound = self.player(shuffle=False, count=3)
+        self.assertEqual(sound.queue, ["song0.wav", "song1.wav", "song2.wav"])
+        self.assertEqual(sound.options["repeat"], "all")
+        sound.next()
+        sound.next()
+        self.song_ends(sound)  # repeat all: back to the start
+        self.assertEqual(sound.current, "song0.wav")
+        self.assertEqual(sound.cycle_repeat(), "one")
+        self.song_ends(sound)
+        self.assertEqual(sound.current, "song0.wav")
+        self.assertEqual(sound.cycle_repeat(), "off")
+        sound.next()
+        sound.next()
+        self.song_ends(sound)  # the end, and no repeat: it stops
+        self.assertIsNone(sound.current)
+        sound.apply()
+        self.assertIsNone(sound.current)  # and stays stopped
+        self.assertEqual(sound.cycle_repeat(), "all")
+
+    def test_new_songs_join_the_queue(self):
+        sound = self.player(count=3)
+        playing = sound.current
+        wav(os.path.join(sound.folder, "zzz.wav"), 0.3)
+        sound.rescan()
+        self.assertIn("zzz.wav", sound.queue)
+        self.assertEqual(sound.queue[sound.position], playing)
+
+    def test_shuffle_and_repeat_keys_and_buttons(self):
+        sound = self.app.audio
+        calls = []
+        sound.reshuffle = lambda: calls.append("shuffle") or 3
+        sound.cycle_repeat = lambda: calls.append("repeat") or "one"
+        self.key(pygame.K_F9)
+        self.key(pygame.K_F10)
+        self.app.go(menus.MainMenu(self.app))
+        self.app.frame()
+        rect = self.app.music_buttons["repeat"]
+        view = self.app.viewport()
+        at = (view.x + rect.centerx * view.w / C.WIDTH, view.y + rect.centery * view.h / C.HEIGHT)
+        self.app.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=at, button=1))
+        self.assertEqual(calls, ["shuffle", "repeat", "repeat"])
+
+
+class ColorPageTests(Base):
+    def test_colour_wheel_button_in_each_fighter_box(self):
+        self.app.go(menus.MainMenu(self.app))
+        self.app.frame()
+        left, right = self.app.color_wheels[0], self.app.color_wheels[1]
+        boxes = [b.box for b in self.app.menu_fighters]
+        # In the corner of each box nearest the middle of the screen.
+        self.assertTrue(boxes[0].contains(left) and left.right > boxes[0].centerx)
+        self.assertTrue(boxes[1].contains(right) and right.left < boxes[1].centerx)
+        view = self.app.viewport()
+        at = (view.x + right.centerx * view.w / C.WIDTH, view.y + right.centery * view.h / C.HEIGHT)
+        self.app.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=at, button=1))
+        self.assertIsInstance(self.app.scene, menus.ColorPage)
+        self.assertEqual(self.app.scene.player, 1)
+
+    def test_pick_on_the_square_and_strip(self):
+        page = menus.ColorPage(self.app, 0)
+        self.app.go(page)
+        view = self.app.viewport()
+
+        def at(x, y):
+            return (view.x + x * view.w / C.WIDTH, view.y + y * view.h / C.HEIGHT)
+        strip, square = page.STRIP, page.SQUARE
+        self.app.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=at(strip.centerx, strip.top + 1), button=1))
+        self.app.handle(pygame.event.Event(pygame.MOUSEBUTTONUP, pos=at(strip.centerx, strip.top + 1), button=1))
+        self.app.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=at(square.right - 1, square.top), button=1))
+        self.app.handle(pygame.event.Event(pygame.MOUSEBUTTONUP, pos=at(square.right - 1, square.top), button=1))
+        r, g, b = page.rgb
+        self.assertGreater(r, 240)  # full red
+        self.assertLess(max(g, b), 15)
+        self.app.frame()
+
+    def test_one_line_takes_hex_or_rgb(self):
+        page = menus.ColorPage(self.app, 1)
+        self.app.go(page)
+        for typed, expected in (("#00ff7f", "#00FF7F"), ("12, 200, 3", "#0CC803")):
+            self.key(pygame.K_RETURN)  # start typing
+            for char in typed:
+                self.key(0, char)
+            self.key(pygame.K_RETURN)
+            self.assertEqual(self.app.options["fighter_color_2"], expected)
+        self.key(pygame.K_RETURN)
+        for char in "300,1,1":
+            self.key(0, char)
+        self.key(pygame.K_RETURN)  # 300 is too big: nothing changes
+        self.assertEqual(self.app.options["fighter_color_2"], "#0CC803")
+        page.reset()
+        self.assertEqual(self.app.options["fighter_color_2"], "")
+        self.key(pygame.K_ESCAPE)
+        self.assertIsInstance(self.app.scene, menus.MainMenu)
+
+    def test_second_colour_paints_the_dojo_dummy(self):
+        from game import fight
+        self.app.options["fighter_color_2"] = "#123456"
+        dojo = fight.PracticeFight(self.app, 0)
+        self.assertEqual(dojo.match.color(1), (0x12, 0x34, 0x56))
+
+    def test_dojo_uses_the_stage_pictures_again(self):
+        page = menus.StageSelect(self.app, lambda i: None)
+        self.assertEqual(len(page.previews), 3)
+        self.app.go(page)
+        self.app.frame()
 
 
 class CalloutTests(Base):

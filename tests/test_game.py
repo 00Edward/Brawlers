@@ -1077,14 +1077,13 @@ class Screens(unittest.TestCase):
             # into Controls, rebind player 1 punch, and back out twice
             page = scene.overlay
             page.items.index = [i.text() for i in page.items.items].index("CONTROLS  >")
-            self.key(app, pygame.K_RETURN)  # drops the controls down
-            self.assertEqual(page.section(), "CONTROLS")
-            page.controls.waiting = (0, "punch")
+            self.key(app, pygame.K_RETURN)  # the controls: a long list, so its own page
+            self.assertIsInstance(scene.overlay, menus.ControlsScreen)
+            scene.overlay.waiting = (0, "punch")
             self.key(app, pygame.K_o, "o")
             app.frame()
-            self.key(app, pygame.K_ESCAPE)  # closes the drop-down
-            self.assertIs(scene.overlay, page)
-            self.assertIsNone(page.section())
+            self.key(app, pygame.K_ESCAPE)
+            self.assertIsInstance(scene.overlay, menus.SettingsScreen)
             app.frame()
             self.key(app, pygame.K_ESCAPE)
             self.assertIsNone(scene.overlay)
